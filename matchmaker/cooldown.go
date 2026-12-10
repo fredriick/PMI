@@ -56,7 +56,7 @@ func (c *CooldownService) IsInCooldown(target string, nodeID string) (bool, erro
 
 func (c *CooldownService) cleanupExpired() {
 	ctx := context.Background()
-	keys, err := c.redis.client.Keys(ctx, "cooldown:*").Result()
+	keys, err := c.redis.scanKeys("cooldown:*")
 	if err != nil {
 		log.Printf("Error getting cooldown keys: %v", err)
 		return

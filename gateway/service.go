@@ -337,11 +337,46 @@ func extractBearerToken(auth string) string {
 }
 
 func (g *Gateway) proxyHandler(c *gin.Context) {
+	req, err := g.extractProxyRequest(c)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	metrics.IncRequestsTotal()
+
+	if err := g.checkCompliance(req); err != nil {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
+
+	start := time.Now()
+
+	node, err := g.selectOrReuseNode(req)
+	if err != nil {
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		return
+	}
+
+	latency := time.Since(start).Milliseconds()
+
+	metrics.IncNodesSelected()
+	metrics.AddLatency(latency)
+
+	c.Header("X-Proxy-Node-ID", node.ID)
+	c.Header("X-Proxy-Latency", fmt.Sprintf("%d", latency))
+
+	localAddr := g.bindToIPv6Subnet(node)
+	c.Header("X-Proxy-Local-Addr", localAddr)
+
+	g.forwardRequest(c, node, localAddr)
+}
+
+func (g *Gateway) extractProxyRequest(c *gin.Context) (*models.ProxyRequest, error) {
 	target := c.Param("path")
 	if target == "" {
 		target = c.Query("url")
 	}
-
 	if target == "" {
 		target = c.Request.URL.Path
 	}
@@ -357,33 +392,27 @@ func (g *Gateway) proxyHandler(c *gin.Context) {
 		sessionID = g.extractSessionFromPath(target)
 	}
 
-	req := &models.ProxyRequest{
+	return &models.ProxyRequest{
 		User:      user,
 		Password:  pass,
 		Target:    target,
 		Country:   g.extractTarget(c, "country"),
 		City:      g.extractTarget(c, "city"),
 		SessionID: sessionID,
-	}
+	}, nil
+}
 
-	metrics.IncRequestsTotal()
-
+func (g *Gateway) checkCompliance(req *models.ProxyRequest) error {
 	if g.compliance.IsBlocked(req.Target) {
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-			"error": "Target domain is blocked",
-		})
-		return
+		return fmt.Errorf("target domain is blocked")
 	}
-
-	if g.compliance.KYCRequired && !g.validateKYC(user) {
-		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-			"error": "KYC verification required",
-		})
-		return
+	if g.compliance.KYCRequired && !g.validateKYC(req.User) {
+		return fmt.Errorf("KYC verification required")
 	}
+	return nil
+}
 
-	start := time.Now()
-
+func (g *Gateway) selectOrReuseNode(req *models.ProxyRequest) (*models.Node, error) {
 	var node *models.Node
 	var err error
 
@@ -392,39 +421,21 @@ func (g *Gateway) proxyHandler(c *gin.Context) {
 		if err == nil && nodeID != "" {
 			node, err = g.matchmaker.GetNodeStatus(nodeID)
 			if err == nil && node != nil && g.isNodeHealthy(node.ID) {
-				c.Header("X-Session-Cached", "true")
-			} else {
-				node = nil
+				return node, nil
 			}
 		}
 	}
 
-	if node == nil {
-		node, err = g.matchmaker.SelectNode(req.Country, req.City, req.Target)
-		if err != nil {
-			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-				"error": err.Error(),
-			})
-			return
-		}
-
-		if req.SessionID != "" {
-			g.matchmaker.SetSessionNode(req.SessionID, node.ID, 3600)
-		}
+	node, err = g.matchmaker.SelectNode(req.Country, req.City, req.Target)
+	if err != nil {
+		return nil, err
 	}
 
-	latency := time.Since(start).Milliseconds()
+	if req.SessionID != "" {
+		g.matchmaker.SetSessionNode(req.SessionID, node.ID, 3600)
+	}
 
-	metrics.IncNodesSelected()
-	metrics.AddLatency(latency)
-
-	c.Header("X-Proxy-Node-ID", node.ID)
-	c.Header("X-Proxy-Latency", fmt.Sprintf("%d", latency))
-
-	localAddr := g.bindToIPv6Subnet(node)
-	c.Header("X-Proxy-Local-Addr", localAddr)
-
-	g.forwardRequest(c, node, localAddr)
+	return node, nil
 }
 
 func (g *Gateway) extractTarget(c *gin.Context, targetType string) string {
@@ -461,15 +472,35 @@ func (g *Gateway) extractSessionFromPath(path string) string {
 }
 
 func (g *Gateway) isNodeHealthy(nodeID string) bool {
-	return true
+	// Check circuit breaker state
+	breakers := g.matchmaker.GetCircuitBreakers()
+	if cb, exists := breakers[nodeID]; exists {
+		if cb.State == "open" {
+			return false
+		}
+	}
+
+	// Check health score
+	health := g.matchmaker.GetHealthScore(nodeID)
+	if health == nil {
+		// No health data yet - assume healthy to allow initial connections
+		return true
+	}
+
+	// Consider node healthy if overall score >= 50
+	return health.OverallScore >= 50
 }
 
 func (g *Gateway) bindToIPv6Subnet(node *models.Node) string {
 	if node.IPv6Subnet != "" {
 		ip := net.ParseIP(node.IPv6Subnet)
 		if ip != nil {
-			ip[15] = byte(time.Now().UnixNano() & 0xFF)
-			return ip.String()
+			// Create a copy to avoid mutating the parsed IP slice
+			ipCopy := make(net.IP, len(ip))
+			copy(ipCopy, ip)
+			// Use timestamp-based interface ID for the last byte (EUI-64 alternative)
+			ipCopy[15] = byte(time.Now().UnixNano() & 0xFF)
+			return ipCopy.String()
 		}
 	}
 	return node.IP
@@ -485,7 +516,11 @@ func (g *Gateway) forwardRequest(c *gin.Context, node *models.Node, localAddr st
 
 	targetHost := g.extractHostFromTarget(target)
 	if targetHost == "" {
-		targetHost = "80.80.80.80:80"
+		g.recordFailure(node.ID)
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+			"error": "Invalid target URL: unable to extract host",
+		})
+		return
 	}
 
 	conn, err := g.connPool.Get(node.IP)
@@ -637,205 +672,26 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 	var needsRestart []string
 
 	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	// Apply gateway config updates
 	if gw, ok := updates["gateway"].(map[string]interface{}); ok {
-		if host, ok := gw["host"].(string); ok {
-			g.config.Host = host
-			config.Set("gateway.host", host)
-			needsRestart = append(needsRestart, "host")
-		}
-		if port, ok := gw["port"].(float64); ok {
-			g.config.Port = int(port)
-			config.Set("gateway.port", int(port))
-			needsRestart = append(needsRestart, "port")
-		}
-		if v, ok := gw["circuit_breaker_threshold"].(float64); ok {
-			g.config.CircuitBreakerThreshold = int(v)
-			g.circuitBreakerThreshold = int(v)
-			config.Set("gateway.circuit_breaker_threshold", int(v))
-			applied = append(applied, "circuit_breaker_threshold")
-		}
-		if v, ok := gw["rate_limit_requests"].(float64); ok {
-			g.config.RateLimitRequests = int(v)
-			config.Set("gateway.rate_limit_requests", int(v))
-			applied = append(applied, "rate_limit_requests")
-		}
-		if v, ok := gw["rate_limit_window_seconds"].(float64); ok {
-			g.config.RateLimitWindowSeconds = int(v)
-			config.Set("gateway.rate_limit_window_seconds", int(v))
-			applied = append(applied, "rate_limit_window_seconds")
-		}
-		if v, ok := gw["rate_limit_distributed"].(bool); ok {
-			g.config.RateLimitDistributed = v
-			config.Set("gateway.rate_limit_distributed", v)
-			needsRestart = append(needsRestart, "rate_limit_distributed")
-		}
-		if v, ok := gw["cooldown_seconds"].(float64); ok {
-			g.config.CooldownSeconds = int(v)
-			config.Set("gateway.cooldown_seconds", int(v))
-			applied = append(applied, "cooldown_seconds")
-		}
-		if v, ok := gw["request_timeout_seconds"].(float64); ok {
-			g.config.RequestTimeoutSeconds = int(v)
-			config.Set("gateway.request_timeout_seconds", int(v))
-			needsRestart = append(needsRestart, "request_timeout_seconds")
-		}
-		if v, ok := gw["idle_timeout_seconds"].(float64); ok {
-			g.config.IdleTimeoutSeconds = int(v)
-			config.Set("gateway.idle_timeout_seconds", int(v))
-			needsRestart = append(needsRestart, "idle_timeout_seconds")
-		}
-		if v, ok := gw["read_header_timeout_seconds"].(float64); ok {
-			g.config.ReadHeaderTimeoutSeconds = int(v)
-			config.Set("gateway.read_header_timeout_seconds", int(v))
-			needsRestart = append(needsRestart, "read_header_timeout_seconds")
-		}
-		if v, ok := gw["request_id_prefix"].(string); ok {
-			g.config.RequestIDPrefix = v
-			config.Set("gateway.request_id_prefix", v)
-			applied = append(applied, "request_id_prefix")
-		}
-		if v, ok := gw["request_id_format"].(string); ok {
-			g.config.RequestIDFormat = v
-			config.Set("gateway.request_id_format", v)
-			applied = append(applied, "request_id_format")
-		}
-		if v, ok := gw["tracing_enabled"].(bool); ok {
-			g.config.TracingEnabled = v
-			config.Set("gateway.tracing_enabled", v)
-			needsRestart = append(needsRestart, "tracing_enabled")
-		}
-		if comp, ok := gw["compression"].(map[string]interface{}); ok {
-			if v, ok := comp["enabled"].(bool); ok {
-				g.config.Compression.Enabled = v
-				config.Set("gateway.compression.enabled", v)
-				applied = append(applied, "compression.enabled")
-			}
-			if v, ok := comp["level"].(float64); ok {
-				g.config.Compression.Level = int(v)
-				config.Set("gateway.compression.level", int(v))
-				applied = append(applied, "compression.level")
-			}
-		}
-		if v, ok := gw["request_logging_enabled"].(bool); ok {
-			g.config.RequestLoggingEnabled = v
-			config.Set("gateway.request_logging_enabled", v)
-			applied = append(applied, "request_logging_enabled")
-		}
-		if v, ok := gw["mtls_enabled"].(bool); ok {
-			g.config.MTLSEnabled = v
-			config.Set("gateway.mtls_enabled", v)
-			needsRestart = append(needsRestart, "mtls_enabled")
-		}
-		if v, ok := gw["ca_cert_path"].(string); ok {
-			g.config.CACertPath = v
-			config.Set("gateway.ca_cert_path", v)
-			needsRestart = append(needsRestart, "ca_cert_path")
-		}
-		if v, ok := gw["server_cert_path"].(string); ok {
-			g.config.ServerCertPath = v
-			config.Set("gateway.server_cert_path", v)
-			needsRestart = append(needsRestart, "server_cert_path")
-		}
-		if v, ok := gw["server_key_path"].(string); ok {
-			g.config.ServerKeyPath = v
-			config.Set("gateway.server_key_path", v)
-			needsRestart = append(needsRestart, "server_key_path")
-		}
+		g.applyGatewayConfig(gw, &applied, &needsRestart)
 	}
 
+	// Apply redis config updates
 	if r, ok := updates["redis"].(map[string]interface{}); ok {
-		if v, ok := r["host"].(string); ok {
-			g.redisConfig.Host = v
-			config.Set("redis.host", v)
-			needsRestart = append(needsRestart, "redis.host")
-		}
-		if v, ok := r["port"].(float64); ok {
-			g.redisConfig.Port = int(v)
-			config.Set("redis.port", int(v))
-			needsRestart = append(needsRestart, "redis.port")
-		}
-		if v, ok := r["password"].(string); ok {
-			g.redisConfig.Password = v
-			config.Set("redis.password", v)
-			needsRestart = append(needsRestart, "redis.password")
-		}
-		if v, ok := r["db"].(float64); ok {
-			g.redisConfig.DB = int(v)
-			config.Set("redis.db", int(v))
-			needsRestart = append(needsRestart, "redis.db")
-		}
-		if v, ok := r["pool_size"].(float64); ok {
-			g.redisConfig.PoolSize = int(v)
-			config.Set("redis.pool_size", int(v))
-			needsRestart = append(needsRestart, "redis.pool_size")
-		}
-		if v, ok := r["max_retries"].(float64); ok {
-			g.redisConfig.MaxRetries = int(v)
-			config.Set("redis.max_retries", int(v))
-			applied = append(applied, "redis.max_retries")
-		}
-		if v, ok := r["cluster_enabled"].(bool); ok {
-			g.redisConfig.ClusterEnabled = v
-			config.Set("redis.cluster_enabled", v)
-			needsRestart = append(needsRestart, "redis.cluster_enabled")
-		}
-		if v, ok := r["cluster_addrs"].([]interface{}); ok {
-			addrs := make([]string, 0, len(v))
-			for _, addr := range v {
-				if s, ok := addr.(string); ok {
-					addrs = append(addrs, s)
-				}
-			}
-			g.redisConfig.ClusterAddrs = addrs
-			config.Set("redis.cluster_addrs", addrs)
-			needsRestart = append(needsRestart, "redis.cluster_addrs")
-		}
+		g.applyRedisConfig(r, &applied, &needsRestart)
 	}
 
+	// Apply matchmaker config updates
 	if mm, ok := updates["matchmaker"].(map[string]interface{}); ok {
-		if v, ok := mm["host"].(string); ok {
-			g.matchmakerConfig.Host = v
-			config.Set("matchmaker.host", v)
-			needsRestart = append(needsRestart, "matchmaker.host")
-		}
-		if v, ok := mm["port"].(float64); ok {
-			g.matchmakerConfig.Port = int(v)
-			config.Set("matchmaker.port", int(v))
-			needsRestart = append(needsRestart, "matchmaker.port")
-		}
-		if v, ok := mm["pool_size"].(float64); ok {
-			g.matchmakerConfig.PoolSize = int(v)
-			config.Set("matchmaker.pool_size", int(v))
-			needsRestart = append(needsRestart, "matchmaker.pool_size")
-		}
-		if v, ok := mm["cooldown_ttl_minutes"].(float64); ok {
-			g.matchmakerConfig.CooldownTTLMinutes = int(v)
-			config.Set("matchmaker.cooldown_ttl_minutes", int(v))
-			applied = append(applied, "matchmaker.cooldown_ttl_minutes")
-		}
+		g.applyMatchmakerConfig(mm, &applied, &needsRestart)
 	}
 
+	// Apply compliance config updates
 	if cf, ok := updates["compliance"].(map[string]interface{}); ok {
-		if v, ok := cf["kyc_required"].(bool); ok {
-			if g.compliance != nil {
-				g.compliance.KYCRequired = v
-			}
-			config.Set("compliance.kyc_required", v)
-			applied = append(applied, "compliance.kyc_required")
-		}
-		if domains, ok := cf["blocked_domains"].([]interface{}); ok {
-			domainList := make([]string, 0, len(domains))
-			for _, d := range domains {
-				if s, ok := d.(string); ok {
-					domainList = append(domainList, s)
-				}
-			}
-			if g.compliance != nil {
-				g.compliance.BlockedDomains = domainList
-			}
-			config.Set("compliance.blocked_domains", domainList)
-			applied = append(applied, "compliance.blocked_domains")
-		}
+		g.applyComplianceConfig(cf, &applied, &needsRestart)
 	}
 
 	if len(applied) > 0 || len(needsRestart) > 0 {
@@ -844,10 +700,7 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 		}
 	}
 
-	g.mu.Unlock()
-
 	if len(applied) > 0 {
-		g.mu.RLock()
 		appliedCfg := &config.Config{
 			Gateway:    *g.config,
 			Redis:      *g.redisConfig,
@@ -859,7 +712,6 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 				KYCRequired:    g.compliance.KYCRequired,
 			}
 		}
-		g.mu.RUnlock()
 		g.ApplyConfig(appliedCfg)
 	}
 
@@ -878,6 +730,177 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 		"needsRestart": needsRestart,
 		"updates":      updates,
 	})
+}
+
+func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+	setters := map[string]func(interface{}) error{
+		"host":                        func(v interface{}) error { return g.setString(&g.config.Host, v, "gateway.host") },
+		"port":                        func(v interface{}) error { return g.setInt(&g.config.Port, v, "gateway.port", 1, 65535, needsRestart) },
+		"circuit_breaker_threshold":   func(v interface{}) error { return g.setInt(&g.config.CircuitBreakerThreshold, v, "gateway.circuit_breaker_threshold", 1, 10000, applied) },
+		"rate_limit_requests":         func(v interface{}) error { return g.setInt(&g.config.RateLimitRequests, v, "gateway.rate_limit_requests", 1, 1000000, applied) },
+		"rate_limit_window_seconds":   func(v interface{}) error { return g.setInt(&g.config.RateLimitWindowSeconds, v, "gateway.rate_limit_window_seconds", 1, 86400, applied) },
+		"rate_limit_distributed":      func(v interface{}) error { return g.setBool(&g.config.RateLimitDistributed, v, "gateway.rate_limit_distributed", needsRestart) },
+		"cooldown_seconds":            func(v interface{}) error { return g.setInt(&g.config.CooldownSeconds, v, "gateway.cooldown_seconds", 0, 86400, applied) },
+		"request_timeout_seconds":     func(v interface{}) error { return g.setInt(&g.config.RequestTimeoutSeconds, v, "gateway.request_timeout_seconds", 1, 3600, needsRestart) },
+		"idle_timeout_seconds":        func(v interface{}) error { return g.setInt(&g.config.IdleTimeoutSeconds, v, "gateway.idle_timeout_seconds", 1, 3600, needsRestart) },
+		"read_header_timeout_seconds": func(v interface{}) error { return g.setInt(&g.config.ReadHeaderTimeoutSeconds, v, "gateway.read_header_timeout_seconds", 1, 3600, needsRestart) },
+		"request_id_prefix":           func(v interface{}) error { return g.setString(&g.config.RequestIDPrefix, v, "gateway.request_id_prefix") },
+		"request_id_format":           func(v interface{}) error { return g.setString(&g.config.RequestIDFormat, v, "gateway.request_id_format") },
+		"tracing_enabled":             func(v interface{}) error { return g.setBool(&g.config.TracingEnabled, v, "gateway.tracing_enabled", needsRestart) },
+		"request_logging_enabled":     func(v interface{}) error { return g.setBool(&g.config.RequestLoggingEnabled, v, "gateway.request_logging_enabled", applied) },
+		"mtls_enabled":                func(v interface{}) error { return g.setBool(&g.config.MTLSEnabled, v, "gateway.mtls_enabled", needsRestart) },
+		"ca_cert_path":                func(v interface{}) error { return g.setString(&g.config.CACertPath, v, "gateway.ca_cert_path", needsRestart) },
+		"server_cert_path":            func(v interface{}) error { return g.setString(&g.config.ServerCertPath, v, "gateway.server_cert_path", needsRestart) },
+		"server_key_path":             func(v interface{}) error { return g.setString(&g.config.ServerKeyPath, v, "gateway.server_key_path", needsRestart) },
+	}
+
+	if comp, ok := updates["compression"].(map[string]interface{}); ok {
+		if v, ok := comp["enabled"].(bool); ok {
+			g.config.Compression.Enabled = v
+			config.Set("gateway.compression.enabled", v)
+			*applied = append(*applied, "compression.enabled")
+		}
+		if v, ok := comp["level"].(float64); ok {
+			if v >= 1 && v <= 9 {
+				g.config.Compression.Level = int(v)
+				config.Set("gateway.compression.level", int(v))
+				*applied = append(*applied, "compression.level")
+			}
+		}
+	}
+
+	for key, setter := range setters {
+		if v, ok := updates[key]; ok {
+			if err := setter(v); err == nil {
+				// Setter handles appending to applied/needsRestart
+			}
+		}
+	}
+}
+
+func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+	setters := map[string]func(interface{}) error{
+		"host":            func(v interface{}) error { return g.setString(&g.redisConfig.Host, v, "redis.host", needsRestart) },
+		"port":            func(v interface{}) error { return g.setInt(&g.redisConfig.Port, v, "redis.port", 1, 65535, needsRestart) },
+		"password":        func(v interface{}) error { return g.setString(&g.redisConfig.Password, v, "redis.password", needsRestart) },
+		"db":              func(v interface{}) error { return g.setInt(&g.redisConfig.DB, v, "redis.db", 0, 15, needsRestart) },
+		"pool_size":       func(v interface{}) error { return g.setInt(&g.redisConfig.PoolSize, v, "redis.pool_size", 1, 1000, needsRestart) },
+		"max_retries":     func(v interface{}) error { return g.setInt(&g.redisConfig.MaxRetries, v, "redis.max_retries", 0, 10, applied) },
+		"cluster_enabled": func(v interface{}) error { return g.setBool(&g.redisConfig.ClusterEnabled, v, "redis.cluster_enabled", needsRestart) },
+	}
+
+	if v, ok := updates["cluster_addrs"].([]interface{}); ok {
+		addrs := make([]string, 0, len(v))
+		for _, addr := range v {
+			if s, ok := addr.(string); ok {
+				addrs = append(addrs, s)
+			}
+		}
+		if len(addrs) > 0 {
+			g.redisConfig.ClusterAddrs = addrs
+			config.Set("redis.cluster_addrs", addrs)
+			*needsRestart = append(*needsRestart, "redis.cluster_addrs")
+		}
+	}
+
+	for key, setter := range setters {
+		if v, ok := updates[key]; ok {
+			if err := setter(v); err == nil {
+				// Setter handles appending to applied/needsRestart
+			}
+		}
+	}
+}
+
+func (g *Gateway) applyMatchmakerConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+	setters := map[string]func(interface{}) error{
+		"host":                   func(v interface{}) error { return g.setString(&g.matchmakerConfig.Host, v, "matchmaker.host", needsRestart) },
+		"port":                   func(v interface{}) error { return g.setInt(&g.matchmakerConfig.Port, v, "matchmaker.port", 1, 65535, needsRestart) },
+		"pool_size":              func(v interface{}) error { return g.setInt(&g.matchmakerConfig.PoolSize, v, "matchmaker.pool_size", 1, 1000, needsRestart) },
+		"cooldown_ttl_minutes":   func(v interface{}) error { return g.setInt(&g.matchmakerConfig.CooldownTTLMinutes, v, "matchmaker.cooldown_ttl_minutes", 1, 10080, applied) },
+	}
+
+	for key, setter := range setters {
+		if v, ok := updates[key]; ok {
+			if err := setter(v); err == nil {
+				// Setter handles appending to applied/needsRestart
+			}
+		}
+	}
+}
+
+func (g *Gateway) applyComplianceConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+	if v, ok := updates["kyc_required"].(bool); ok {
+		if g.compliance != nil {
+			g.compliance.KYCRequired = v
+		}
+		config.Set("compliance.kyc_required", v)
+		*applied = append(*applied, "compliance.kyc_required")
+	}
+	if domains, ok := updates["blocked_domains"].([]interface{}); ok {
+		domainList := make([]string, 0, len(domains))
+		for _, d := range domains {
+			if s, ok := d.(string); ok {
+				domainList = append(domainList, s)
+			}
+		}
+		if g.compliance != nil {
+			g.compliance.BlockedDomains = domainList
+		}
+		config.Set("compliance.blocked_domains", domainList)
+		*applied = append(*applied, "compliance.blocked_domains")
+	}
+}
+
+func (g *Gateway) setString(ptr *string, v interface{}, configKey string, lists ...*[]string) error {
+	if s, ok := v.(string); ok {
+		*ptr = s
+		config.Set(configKey, s)
+		if len(lists) > 0 {
+			*lists[0] = append(*lists[0], configKey)
+		}
+		return nil
+	}
+	return fmt.Errorf("invalid type for %s", configKey)
+}
+
+func (g *Gateway) setBool(ptr *bool, v interface{}, configKey string, lists ...*[]string) error {
+	if b, ok := v.(bool); ok {
+		*ptr = b
+		config.Set(configKey, b)
+		if len(lists) > 0 {
+			*lists[0] = append(*lists[0], configKey)
+		}
+		return nil
+	}
+	return fmt.Errorf("invalid type for %s", configKey)
+}
+
+func (g *Gateway) setInt(ptr *int, v interface{}, configKey string, min, max int, lists ...*[]string) error {
+	switch val := v.(type) {
+	case float64:
+		i := int(val)
+		if i < min || i > max {
+			return fmt.Errorf("%s must be between %d and %d", configKey, min, max)
+		}
+		*ptr = i
+		config.Set(configKey, i)
+		if len(lists) > 0 {
+			*lists[0] = append(*lists[0], configKey)
+		}
+		return nil
+	case int:
+		if val < min || val > max {
+			return fmt.Errorf("%s must be between %d and %d", configKey, min, max)
+		}
+		*ptr = val
+		config.Set(configKey, val)
+		if len(lists) > 0 {
+			*lists[0] = append(*lists[0], configKey)
+		}
+		return nil
+	}
+	return fmt.Errorf("invalid type for %s", configKey)
 }
 
 func (g *Gateway) getThemeHandler(c *gin.Context) {

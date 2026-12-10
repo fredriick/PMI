@@ -110,6 +110,92 @@ type PricingTier struct {
 	RatePerGBRecv float64 `mapstructure:"rate_per_gb_recv"`
 }
 
+// Validate checks the configuration for validity.
+func (c *Config) Validate() error {
+	if c.Gateway.Port <= 0 || c.Gateway.Port > 65535 {
+		return fmt.Errorf("gateway.port must be between 1 and 65535")
+	}
+	if c.Gateway.CircuitBreakerThreshold <= 0 {
+		return fmt.Errorf("gateway.circuit_breaker_threshold must be positive")
+	}
+	if c.Gateway.RateLimitRequests <= 0 {
+		return fmt.Errorf("gateway.rate_limit_requests must be positive")
+	}
+	if c.Gateway.RateLimitWindowSeconds <= 0 {
+		return fmt.Errorf("gateway.rate_limit_window_seconds must be positive")
+	}
+	if c.Gateway.RequestTimeoutSeconds <= 0 {
+		return fmt.Errorf("gateway.request_timeout_seconds must be positive")
+	}
+	if c.Gateway.IdleTimeoutSeconds <= 0 {
+		return fmt.Errorf("gateway.idle_timeout_seconds must be positive")
+	}
+	if c.Gateway.ReadHeaderTimeoutSeconds <= 0 {
+		return fmt.Errorf("gateway.read_header_timeout_seconds must be positive")
+	}
+	if c.Gateway.Compression.Enabled && (c.Gateway.Compression.Level < 1 || c.Gateway.Compression.Level > 9) {
+		return fmt.Errorf("gateway.compression.level must be between 1 and 9")
+	}
+	if c.Matchmaker.Port <= 0 || c.Matchmaker.Port > 65535 {
+		return fmt.Errorf("matchmaker.port must be between 1 and 65535")
+	}
+	if c.Matchmaker.PoolSize <= 0 {
+		return fmt.Errorf("matchmaker.pool_size must be positive")
+	}
+	if c.Matchmaker.CooldownTTLMinutes <= 0 {
+		return fmt.Errorf("matchmaker.cooldown_ttl_minutes must be positive")
+	}
+	if c.Redis.Port <= 0 || c.Redis.Port > 65535 {
+		return fmt.Errorf("redis.port must be between 1 and 65535")
+	}
+	if c.Redis.DB < 0 || c.Redis.DB > 15 {
+		return fmt.Errorf("redis.db must be between 0 and 15")
+	}
+	if c.Redis.PoolSize <= 0 {
+		return fmt.Errorf("redis.pool_size must be positive")
+	}
+	if c.Redis.MaxRetries < 0 || c.Redis.MaxRetries > 10 {
+		return fmt.Errorf("redis.max_retries must be between 0 and 10")
+	}
+	if c.Subnet.Enabled {
+		if c.Subnet.Prefix == "" {
+			return fmt.Errorf("subnet.prefix is required when subnet.enabled is true")
+		}
+		if c.Subnet.PrefixLen <= 0 || c.Subnet.PrefixLen > 128 {
+			return fmt.Errorf("subnet.prefix_len must be between 1 and 128")
+		}
+	}
+	if c.Federation.Enabled {
+		if len(c.Federation.Regions) == 0 {
+			return fmt.Errorf("federation.regions is required when federation.enabled is true")
+		}
+		if c.Federation.HeartbeatInterval <= 0 {
+			return fmt.Errorf("federation.heartbeat_interval_seconds must be positive")
+		}
+		if c.Federation.SyncInterval <= 0 {
+			return fmt.Errorf("federation.sync_interval_seconds must be positive")
+		}
+	}
+	if c.Peer.MinBatteryPercent < 0 || c.Peer.MinBatteryPercent > 100 {
+		return fmt.Errorf("peer.min_battery_percent must be between 0 and 100")
+	}
+	if c.Peer.MaxCPUPercent < 0 || c.Peer.MaxCPUPercent > 100 {
+		return fmt.Errorf("peer.max_cpu_percent must be between 0 and 100")
+	}
+	for i, tier := range c.Pricing.Tiers {
+		if tier.MinGBMonthly < 0 {
+			return fmt.Errorf("pricing.tiers[%d].min_gb_monthly must be non-negative", i)
+		}
+		if tier.MaxGBMonthly >= 0 && tier.MaxGBMonthly < tier.MinGBMonthly {
+			return fmt.Errorf("pricing.tiers[%d].max_gb_monthly must be >= min_gb_monthly", i)
+		}
+		if tier.RatePerGBSent < 0 || tier.RatePerGBRecv < 0 {
+			return fmt.Errorf("pricing.tiers[%d] rates must be non-negative", i)
+		}
+	}
+	return nil
+}
+
 type JWTConfig struct {
 	Enabled    bool          `mapstructure:"enabled"`
 	SecretKey  string        `mapstructure:"secret_key"`
@@ -249,6 +335,13 @@ func Watch() {
 		newCfg := &Config{}
 		if err := viper.Unmarshal(newCfg); err != nil {
 			log.Printf("Failed to reload config: %v", err)
+			return
+		}
+
+		applyEnvOverrides(newCfg)
+
+		if err := newCfg.Validate(); err != nil {
+			log.Printf("Config validation failed, rejecting reload: %v", err)
 			return
 		}
 

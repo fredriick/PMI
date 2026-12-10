@@ -184,13 +184,44 @@ func (s *PeerServer) StreamTelemetry(stream PeerService_StreamTelemetryServer) e
 			log.Printf("Telemetry stream stopped for node_id=%s: %v", nodeID, stream.Context().Err())
 			return nil
 		case <-ticker.C:
-			// Simulate collecting telemetry data
-			connectionQuality := 85 + (time.Now().Unix() % 15) // Vary between 85-100
+			// Collect real telemetry data from matchmaker
+			var connectionQuality int32 = 100
+			var bandwidthMbps float64 = 0
+			var latencyMs int64 = 0
+			var load int64 = 0
+
+			if s.matchmaker != nil {
+				// Get health score for connection quality
+				health := s.matchmaker.GetHealthScore(nodeID)
+				if health != nil {
+					connectionQuality = int32(health.OverallScore)
+				}
+
+				// Get bandwidth
+				if s.matchmaker.GetRedis() != nil {
+					bw, _ := s.matchmaker.GetRedis().GetBandwidth(nodeID, time.Now())
+					if bw != nil {
+						bandwidthMbps = float64(bw.BytesSent+bw.BytesReceived) / 1_048_576 // Convert bytes to MB
+					}
+
+					// Get node load
+					load, _ = s.matchmaker.GetRedis().GetNodeLoad(nodeID)
+
+					// Get latency from health score
+					if health != nil {
+						// Convert latency score (0-100) to approximate ms
+						latencyMs = int64(100 - health.LatencyScore)
+					}
+				}
+			}
 
 			if err := stream.Send(&TelemetryStreamResponse{
 				ServerTimestamp:   time.Now().Format(time.RFC3339),
 				StatusMessage:     fmt.Sprintf("Telemetry update for %s", nodeID),
-				ConnectionQuality: int32(connectionQuality),
+				ConnectionQuality: connectionQuality,
+				BandwidthMbps:     bandwidthMbps,
+				LatencyMs:         latencyMs,
+				CurrentLoad:       load,
 			}); err != nil {
 				log.Printf("Failed to send telemetry to %s: %v", nodeID, err)
 				return err

@@ -586,6 +586,9 @@ type TelemetryStreamResponse struct {
 	ServerTimestamp   string                 `protobuf:"bytes,1,opt,name=server_timestamp,json=serverTimestamp,proto3" json:"server_timestamp,omitempty"`
 	StatusMessage     string                 `protobuf:"bytes,2,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`
 	ConnectionQuality int32                  `protobuf:"varint,3,opt,name=connection_quality,json=connectionQuality,proto3" json:"connection_quality,omitempty"`
+	BandwidthMbps     float64                `protobuf:"fixed64,4,opt,name=bandwidth_mbps,json=bandwidthMbps,proto3" json:"bandwidth_mbps,omitempty"`
+	LatencyMs         int64                  `protobuf:"varint,5,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
+	CurrentLoad       int64                  `protobuf:"varint,6,opt,name=current_load,json=currentLoad,proto3" json:"current_load,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -637,6 +640,27 @@ func (x *TelemetryStreamResponse) GetStatusMessage() string {
 func (x *TelemetryStreamResponse) GetConnectionQuality() int32 {
 	if x != nil {
 		return x.ConnectionQuality
+	}
+	return 0
+}
+
+func (x *TelemetryStreamResponse) GetBandwidthMbps() float64 {
+	if x != nil {
+		return x.BandwidthMbps
+	}
+	return 0
+}
+
+func (x *TelemetryStreamResponse) GetLatencyMs() int64 {
+	if x != nil {
+		return x.LatencyMs
+	}
+	return 0
+}
+
+func (x *TelemetryStreamResponse) GetCurrentLoad() int64 {
+	if x != nil {
+		return x.CurrentLoad
 	}
 	return 0
 }

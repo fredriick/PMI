@@ -17,7 +17,7 @@ import (
 
 func setupAdminRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, sa *subnet.SubnetAllocator, apiKeySvc *gateway.APIKeyService, auditLog *gateway.AuditLogger, requestID *gateway.RequestIDGenerator, payoutSvc *payout.PayoutService, nw *gateway.NodeWebhook, gw *gateway.Gateway) {
 	admin := r.Group("/api/admin")
-	admin.Use(adminAuthMiddleware())
+	admin.Use(adminAuthMiddleware(apiKeySvc))
 	if auditLog != nil {
 		admin.Use(auditLog.AuditMiddleware())
 	}
@@ -79,7 +79,7 @@ func setupAdminRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, sa *subnet.Subne
 
 	if apiKeySvc != nil {
 		keys := r.Group("/api/keys")
-		keys.Use(adminAuthMiddleware())
+		keys.Use(adminAuthMiddleware(apiKeySvc))
 		{
 			keys.POST("", createAPIKeyHandler(apiKeySvc))
 			keys.GET("", listAPIKeysHandler(apiKeySvc))
@@ -91,7 +91,7 @@ func setupAdminRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, sa *subnet.Subne
 
 	if sa != nil {
 		subnets := r.Group("/api/subnets")
-		subnets.Use(adminAuthMiddleware())
+		subnets.Use(adminAuthMiddleware(apiKeySvc))
 		{
 			subnets.POST("/pools", createPoolHandler(sa))
 			subnets.POST("/allocate", allocateSubnetHandler(sa))
@@ -102,12 +102,19 @@ func setupAdminRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, sa *subnet.Subne
 	}
 }
 
-func adminAuthMiddleware() gin.HandlerFunc {
+func adminAuthMiddleware(apiKeySvc *gateway.APIKeyService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("X-Admin-Key")
 		if authHeader == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error": "Missing admin key",
+			})
+			return
+		}
+
+		if apiKeySvc == nil || !apiKeySvc.HasScope(authHeader, "admin") {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "Invalid or insufficient admin key scope",
 			})
 			return
 		}

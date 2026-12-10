@@ -49,7 +49,7 @@ type MetricsUpdate struct {
 func NewHub() *Hub {
 	return &Hub{
 		clients:    make(map[*Client]bool),
-		broadcast:  make(chan []byte, 256),
+		broadcast:  make(chan []byte, 1024),
 		register:   make(chan *Client, 64),
 		unregister: make(chan *Client, 64),
 	}
@@ -108,7 +108,12 @@ func (h *Hub) Unregister(c *Client) {
 }
 
 func (h *Hub) Broadcast(msg []byte) {
-	h.broadcast <- msg
+	select {
+	case h.broadcast <- msg:
+	default:
+		// Broadcast channel full, drop message to avoid blocking
+		log.Printf("WS hub broadcast channel full, dropping message")
+	}
 }
 
 func (h *Hub) ClientCount() int {

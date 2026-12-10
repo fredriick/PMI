@@ -116,6 +116,20 @@ func (r *RedisClient) GetNodesByCity(country, city string, count int64) ([]strin
 	return nodes, nil
 }
 
+// scanKeys uses SCAN to iterate over keys matching a pattern.
+// This is a safer alternative to KEYS which blocks Redis.
+func (r *RedisClient) scanKeys(pattern string) ([]string, error) {
+	var keys []string
+	iter := r.client.Scan(r.ctx, 0, pattern, 100).Iterator()
+	for iter.Next(r.ctx) {
+		keys = append(keys, iter.Val())
+	}
+	if err := iter.Err(); err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
 func (r *RedisClient) GetNodeMeta(nodeID string) (*models.NodeMeta, error) {
 	metaKey := fmt.Sprintf("node_meta:%s", nodeID)
 	data, err := r.client.HGetAll(r.ctx, metaKey).Result()
@@ -174,7 +188,7 @@ func (r *RedisClient) RemoveFromCooldown(target string, nodeID string) error {
 }
 
 func (r *RedisClient) GetCooldownEntries() (map[string][]string, error) {
-	keys, err := r.client.Keys(r.ctx, "cooldown:*").Result()
+	keys, err := r.scanKeys("cooldown:*")
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +232,7 @@ func (r *RedisClient) UpdateNodeStatus(nodeID string, battery int, cpuUsage floa
 }
 
 func (r *RedisClient) RemoveNode(nodeID string) error {
-	keys, err := r.client.Keys(r.ctx, fmt.Sprintf("*%s*", nodeID)).Result()
+	keys, err := r.scanKeys(fmt.Sprintf("*%s*", nodeID))
 	if err != nil {
 		return err
 	}
@@ -253,13 +267,6 @@ func (r *RedisClient) GetNode(nodeID string) (*models.Node, error) {
 	if battery, ok := data["battery"]; ok {
 		if b, err := strconv.Atoi(battery); err == nil {
 			node.Battery = b
-		}
-	}
-
-	keys, err := r.client.Keys(r.ctx, "nodes:*").Result()
-	if err == nil && len(keys) > 0 {
-		for _, key := range keys {
-			r.client.ZScore(r.ctx, key, nodeID).Result()
 		}
 	}
 
@@ -402,7 +409,7 @@ func (r *RedisClient) GetBandwidthHistory(nodeID string) (map[string]models.Band
 }
 
 func (r *RedisClient) GetAllNodes() ([]string, error) {
-	keys, err := r.client.Keys(r.ctx, "node_meta:*").Result()
+	keys, err := r.scanKeys("node_meta:*")
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +424,7 @@ func (r *RedisClient) GetAllNodes() ([]string, error) {
 }
 
 func (r *RedisClient) ListSessions() ([]map[string]string, error) {
-	keys, err := r.client.Keys(r.ctx, "session:*").Result()
+	keys, err := r.scanKeys("session:*")
 	if err != nil {
 		return nil, err
 	}

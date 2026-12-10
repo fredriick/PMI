@@ -14,16 +14,17 @@ import (
 )
 
 type Matchmaker struct {
-	healthScore     *PeerHealthScore
-	redis           *RedisClient
-	circuitBreakers map[string]*models.CircuitBreaker
-	mu              sync.RWMutex
-	threshold       int
-	cooldownTTL     time.Duration
-	geoipFunc       func(string) string
-	stopHealthCheck chan bool
-	stopCooldown    chan bool
-	capacityPlanner *CapacityPlanner
+	healthScore        *PeerHealthScore
+	redis              *RedisClient
+	circuitBreakers    map[string]*models.CircuitBreaker
+	mu                 sync.RWMutex
+	threshold          int
+	cooldownTTL        time.Duration
+	geoipFunc          func(string) string
+	stopHealthCheck    chan bool
+	stopCooldown       chan bool
+	stopReputationDecay chan bool
+	capacityPlanner    *CapacityPlanner
 }
 
 func NewMatchmaker(redis *RedisClient, threshold int, cooldownTTLMinutes int, geoipLookup func(string) string) *Matchmaker {
@@ -37,15 +38,16 @@ func NewMatchmaker(redis *RedisClient, threshold int, cooldownTTLMinutes int, ge
 		circuitBreakers: make(map[string]*models.CircuitBreaker),
 		threshold:       threshold,
 		cooldownTTL:     ttl,
-		geoipFunc:       geoipLookup,
-		healthScore:     NewPeerHealthScore(redis.Client()),
-		capacityPlanner: NewCapacityPlanner(redis),
-	}
+	geoipFunc:       geoipLookup,
+	healthScore:     NewPeerHealthScore(redis.Client()),
+	capacityPlanner: NewCapacityPlanner(redis),
+}
 
-	go mm.healthCheckLoop()
-	go mm.cooldownCleanupLoop()
+go mm.healthCheckLoop()
+go mm.cooldownCleanupLoop()
+go mm.reputationDecayLoop()
 
-	return mm
+return mm
 }
 
 func (m *Matchmaker) StopHealthCheck() {
@@ -54,6 +56,10 @@ func (m *Matchmaker) StopHealthCheck() {
 
 func (m *Matchmaker) StopCooldownCleanup() {
 	close(m.stopCooldown)
+}
+
+func (m *Matchmaker) StopReputationDecay() {
+	close(m.stopReputationDecay)
 }
 
 func (m *Matchmaker) SetCooldownTTL(ttl time.Duration) {
@@ -76,7 +82,7 @@ func (m *Matchmaker) cooldownCleanupLoop() {
 		select {
 		case <-ticker.C:
 			ctx := context.Background()
-			keys, _ := m.redis.client.Keys(ctx, "cooldown:*").Result()
+			keys, _ := m.redis.scanKeys("cooldown:*")
 			for _, key := range keys {
 				ttl, _ := m.redis.client.TTL(ctx, key).Result()
 				if ttl <= 0 {
@@ -99,6 +105,66 @@ func (m *Matchmaker) healthCheckLoop() {
 			m.checkNodeHealth()
 		case <-m.stopHealthCheck:
 			return
+		}
+	}
+}
+
+func (m *Matchmaker) reputationDecayLoop() {
+	ticker := time.NewTicker(1 * time.Hour)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			m.applyReputationDecay()
+		case <-m.stopReputationDecay:
+			return
+		}
+	}
+}
+
+func (m *Matchmaker) applyReputationDecay() {
+	if m.redis == nil {
+		return
+	}
+
+	countries := []string{"US", "GB", "DE", "FR", "CA", "AU", "JP"}
+	now := time.Now()
+
+	for _, country := range countries {
+		nodes, err := m.redis.GetTopNodes(country, 1000)
+		if err != nil {
+			continue
+		}
+
+		for _, nodeID := range nodes {
+			node, err := m.redis.GetNode(nodeID)
+			if err != nil || node == nil || node.LastSeen.IsZero() {
+				continue
+			}
+
+			hoursSinceSeen := now.Sub(node.LastSeen).Hours()
+			if hoursSinceSeen < 1 {
+				continue // Skip nodes seen recently
+			}
+
+			// Apply decay: reputation *= exp(-hoursSinceSeen / 24)
+			// This is equivalent to ~63% decay per 24 hours of inactivity
+			decay := math.Exp(-hoursSinceSeen / 24.0)
+			
+			currentReputation, err := m.redis.GetNodeReputation(nodeID, country)
+			if err != nil {
+				continue
+			}
+
+			newReputation := currentReputation * decay
+			// Don't let reputation go below 1
+			if newReputation < 1 {
+				newReputation = 1
+			}
+
+			// Update reputation in Redis
+			_ = m.redis.UpdateNodeReputation(nodeID, country, newReputation)
 		}
 	}
 }
@@ -219,17 +285,9 @@ func (m *Matchmaker) selectByLoad(nodes []string) (string, error) {
 	}
 
 	var candidates []nodeWithScore
-	now := time.Now()
 	for _, nodeID := range nodes {
 		load, _ := m.redis.GetNodeLoad(nodeID)
 		reputation, _ := m.redis.GetNodeReputation(nodeID, "")
-
-		node, err := m.redis.GetNode(nodeID)
-		if err == nil && !node.LastSeen.IsZero() {
-			hoursSinceSeen := now.Sub(node.LastSeen).Hours()
-			decay := math.Exp(-hoursSinceSeen / 24.0)
-			reputation *= decay
-		}
 
 		health := m.healthScore.GetScore(nodeID)
 		healthFactor := 1.0

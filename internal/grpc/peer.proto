@@ -74,6 +74,9 @@ message TelemetryStreamResponse {
     string server_timestamp = 1;
     string status_message = 2;
     int32 connection_quality = 3;
+    float bandwidth_mbps = 4;
+    int64 latency_ms = 5;
+    int64 current_load = 6;
 }
 
 message DisconnectResponse {

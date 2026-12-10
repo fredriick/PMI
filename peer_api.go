@@ -1,27 +1,31 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"proxymesh/matchmaker"
 	"proxymesh/payout"
 )
 
+const peerTokenTTL = 24 * time.Hour
+
 type PeerSessionStore struct {
-	tokens map[string]string // token -> nodeID
-	mu     sync.RWMutex
+	client *redis.Client
+	ctx    context.Context
 }
 
-func NewPeerSessionStore() *PeerSessionStore {
+func NewPeerSessionStore(client *redis.Client) *PeerSessionStore {
 	return &PeerSessionStore{
-		tokens: make(map[string]string),
+		client: client,
+		ctx:    context.Background(),
 	}
 }
 
@@ -29,23 +33,29 @@ func (s *PeerSessionStore) Create(nodeID string) string {
 	b := make([]byte, 32)
 	rand.Read(b)
 	token := hex.EncodeToString(b)
-	s.mu.Lock()
-	s.tokens[token] = nodeID
-	s.mu.Unlock()
+
+	key := fmt.Sprintf("peer_token:%s", token)
+	s.client.SetEX(s.ctx, key, nodeID, peerTokenTTL)
 	return token
 }
 
 func (s *PeerSessionStore) Validate(token string) (string, bool) {
-	s.mu.RLock()
-	nodeID, ok := s.tokens[token]
-	s.mu.RUnlock()
-	return nodeID, ok
+	key := fmt.Sprintf("peer_token:%s", token)
+	nodeID, err := s.client.Get(s.ctx, key).Result()
+	if err == redis.Nil {
+		return "", false
+	}
+	if err != nil {
+		return "", false
+	}
+	// Reset TTL on successful validation (sliding expiration)
+	s.client.Expire(s.ctx, key, peerTokenTTL)
+	return nodeID, true
 }
 
 func (s *PeerSessionStore) Revoke(token string) {
-	s.mu.Lock()
-	delete(s.tokens, token)
-	s.mu.Unlock()
+	key := fmt.Sprintf("peer_token:%s", token)
+	s.client.Del(s.ctx, key)
 }
 
 func peerHealthHandler(mm *matchmaker.Matchmaker) gin.HandlerFunc {
@@ -69,8 +79,8 @@ func peerHealthHandler(mm *matchmaker.Matchmaker) gin.HandlerFunc {
 	}
 }
 
-func setupPeerRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, ps *payout.PayoutService) {
-	sessions := NewPeerSessionStore()
+func setupPeerRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, ps *payout.PayoutService, redisClient *redis.Client) {
+	sessions := NewPeerSessionStore(redisClient)
 
 	peer := r.Group("/api/peer")
 	peer.Use(peerAuthMiddleware(sessions))

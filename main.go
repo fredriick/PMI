@@ -100,7 +100,7 @@ func main() {
 	gw.SetNodeWebhook(nodeWebhook)
 
 	setupAdminRoutes(gw.Router(), mm, subnetAllocator, apiKeyService, auditLogger, gw.RequestID(), payoutSvc, nodeWebhook, gw)
-	setupPeerRoutes(gw.Router(), mm, payoutSvc)
+	setupPeerRoutes(gw.Router(), mm, payoutSvc, redisClient.Client())
 
 	config.OnChange(func(newCfg *config.Config) {
 		gw.ApplyConfig(newCfg)
