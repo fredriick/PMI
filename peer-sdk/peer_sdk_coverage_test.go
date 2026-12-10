@@ -22,13 +22,13 @@ func TestPeerSDK_GetStatus_Connected(t *testing.T) {
 	sdk := NewPeerSDK(cfg)
 	sdk.isConnected = true
 	sdk.node = &models.Node{
-		ID:      "test-node",
+		ID:       "test-node",
 		NodeType: models.NodeTypeResidential,
-		Country: "US",
-		City:    "Unknown",
-		ISP:     "Residential",
-		IP:      "192.168.1.1",
-		OS:      "linux",
+		Country:  "US",
+		City:     "Unknown",
+		ISP:      "Residential",
+		IP:       "192.168.1.1",
+		OS:       "linux",
 	}
 
 	status := sdk.GetStatus()
@@ -50,9 +50,9 @@ func TestPeerSDK_GetStatus_Disconnected(t *testing.T) {
 	sdk := NewPeerSDK(cfg)
 	sdk.isConnected = false
 	sdk.node = &models.Node{
-		ID:   "test-node",
-		IP:   "192.168.1.1",
-		OS:   "linux",
+		ID: "test-node",
+		IP: "192.168.1.1",
+		OS: "linux",
 	}
 
 	status := sdk.GetStatus()
@@ -86,9 +86,9 @@ func TestPeerSDK_StatusChan(t *testing.T) {
 func TestPeerSDK_CheckEligibility_Defaults(t *testing.T) {
 	sdk := &PeerSDK{
 		config: &PeerConfig{
-			NodeID:          "test-node",
-			MinBattery:      0,
-			MaxCPU:          0,
+			NodeID:     "test-node",
+			MinBattery: 0,
+			MaxCPU:     0,
 		},
 	}
 
@@ -100,9 +100,9 @@ func TestPeerSDK_CheckEligibility_Defaults(t *testing.T) {
 func TestPeerSDK_CheckEligibility_LowBattery(t *testing.T) {
 	sdk := &PeerSDK{
 		config: &PeerConfig{
-			NodeID:      "test-node",
-			MinBattery:  1000,
-			MaxCPU:      0,
+			NodeID:     "test-node",
+			MinBattery: 1000,
+			MaxCPU:     0,
 		},
 	}
 
@@ -117,9 +117,9 @@ func TestPeerSDK_CheckEligibility_LowBattery(t *testing.T) {
 func TestPeerSDK_CheckEligibility_HighCPU(t *testing.T) {
 	sdk := &PeerSDK{
 		config: &PeerConfig{
-			NodeID: "test-node",
+			NodeID:     "test-node",
 			MinBattery: 0,
-			MaxCPU:   0.001,
+			MaxCPU:     0.001,
 		},
 	}
 
@@ -135,9 +135,9 @@ func TestPeerSDK_CheckEligibility_NotUnmetered(t *testing.T) {
 	// Can't easily test false case without mocking
 	sdk := &PeerSDK{
 		config: &PeerConfig{
-			NodeID:          "test-node",
-			MinBattery:      0,
-			MaxCPU:          0,
+			NodeID:     "test-node",
+			MinBattery: 0,
+			MaxCPU:     0,
 		},
 	}
 

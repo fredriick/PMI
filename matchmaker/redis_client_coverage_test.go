@@ -155,9 +155,9 @@ func TestRedisClient_StoreAndGetBandwidthSnapshots(t *testing.T) {
 
 	snapshot := BandwidthSnapshot{
 		Timestamp:     time.Now().Unix(),
-		BytesSent:       1000,
-		BytesReceived:   500,
-		TotalGB:         0.001,
+		BytesSent:     1000,
+		BytesReceived: 500,
+		TotalGB:       0.001,
 	}
 
 	err := client.StoreBandwidthSnapshot("node-1", snapshot)
@@ -182,11 +182,11 @@ func TestRedisClient_RecordAndGetPayoutHistory(t *testing.T) {
 	defer client.Close()
 
 	payout := map[string]interface{}{
-		"amount":      100.50,
-		"currency":    "USD",
-		"period":      "2024-01",
-		"node_id":     "node-1",
-		"timestamp":   time.Now().Unix(),
+		"amount":    100.50,
+		"currency":  "USD",
+		"period":    "2024-01",
+		"node_id":   "node-1",
+		"timestamp": time.Now().Unix(),
 	}
 
 	err := client.RecordPayout("node-1", payout)
@@ -367,9 +367,9 @@ func TestBandwidthSnapshot_Struct(t *testing.T) {
 	ts := time.Now().Unix()
 	bs := BandwidthSnapshot{
 		Timestamp:     ts,
-		BytesSent:       1000,
-		BytesReceived:   500,
-		TotalGB:         0.001,
+		BytesSent:     1000,
+		BytesReceived: 500,
+		TotalGB:       0.001,
 	}
 	if bs.Timestamp != ts {
 		t.Error("unexpected Timestamp")
@@ -416,13 +416,13 @@ func TestRedisClient_AddNode_WithCity(t *testing.T) {
 	defer client.Close()
 
 	node := &models.Node{
-		ID:       "node-2",
-		Country:  "US",
-		City:     "LA",
-		ISP:      "Test ISP 2",
-		Battery:  90,
-		OS:       "Windows",
-		LastSeen: time.Now(),
+		ID:         "node-2",
+		Country:    "US",
+		City:       "LA",
+		ISP:        "Test ISP 2",
+		Battery:    90,
+		OS:         "Windows",
+		LastSeen:   time.Now(),
 		Reputation: 88,
 	}
 

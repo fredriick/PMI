@@ -328,9 +328,9 @@ func TestMatchmaker_Heartbeat_NoRedis(t *testing.T) {
 	}
 
 	err := mm.Heartbeat(&models.NodeHeartbeatRequest{
-		NodeID:    "node1",
-		Battery:   80,
-		CPUUsage:  30.0,
+		NodeID:     "node1",
+		Battery:    80,
+		CPUUsage:   30.0,
 		IsCharging: true,
 	})
 	if err == nil {
@@ -736,7 +736,7 @@ func TestMatchmaker_StopCooldownCleanup_NoPanic(t *testing.T) {
 	mm := &Matchmaker{
 		circuitBreakers: make(map[string]*models.CircuitBreaker),
 		threshold:       3,
-		stopCooldown: make(chan bool),
+		stopCooldown:    make(chan bool),
 	}
 
 	mm.StopCooldownCleanup()

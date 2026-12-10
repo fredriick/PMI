@@ -172,9 +172,9 @@ func TestPayoutService_SetGetRates_RoundTrip(t *testing.T) {
 func TestPayout_CalculatedAt(t *testing.T) {
 	before := time.Now()
 	p := Payout{
-		NodeID:     "node-1",
-		Period:     "2024-01",
-		Amount:     100.0,
+		NodeID:       "node-1",
+		Period:       "2024-01",
+		Amount:       100.0,
 		CalculatedAt: time.Now(),
 	}
 	after := time.Now()
@@ -251,8 +251,8 @@ func TestPayout_JsonTags(t *testing.T) {
 
 func TestModels_BandwidthData(t *testing.T) {
 	bd := models.BandwidthData{
-		BytesSent:      1000,
-		BytesReceived:  500,
+		BytesSent:       1000,
+		BytesReceived:   500,
 		DurationSeconds: 10,
 	}
 	if bd.BytesSent != 1000 {

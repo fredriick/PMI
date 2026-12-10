@@ -849,9 +849,9 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 	if len(applied) > 0 {
 		g.mu.RLock()
 		appliedCfg := &config.Config{
-			Gateway:      *g.config,
-			Redis:        *g.redisConfig,
-			Matchmaker:   *g.matchmakerConfig,
+			Gateway:    *g.config,
+			Redis:      *g.redisConfig,
+			Matchmaker: *g.matchmakerConfig,
 		}
 		if g.compliance != nil {
 			appliedCfg.Compliance = config.ComplianceConfig{
@@ -912,5 +912,3 @@ func (g *Gateway) setThemeHandler(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"status": "success", "theme": req.Theme})
 }
-
-

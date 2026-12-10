@@ -116,7 +116,7 @@ func TestBandwidthSnapshot_Struct(t *testing.T) {
 func TestPeerConfig_Struct(t *testing.T) {
 	cfg := PeerConfig{
 		NodeID:          "node-1",
-		GatewayEndpoint:  "localhost:9000",
+		GatewayEndpoint: "localhost:9000",
 		MTLSEnabled:     true,
 		MinBattery:      20,
 		MaxCPU:          80.0,

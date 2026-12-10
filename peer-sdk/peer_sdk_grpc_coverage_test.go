@@ -9,8 +9,8 @@ import (
 
 func TestPeerClient_Struct(t *testing.T) {
 	pc := &PeerClient{
-		config:   &PeerConfig{NodeID: "node-1"},
-		stopped:  false,
+		config:    &PeerConfig{NodeID: "node-1"},
+		stopped:   false,
 		sessionID: "sess-1",
 	}
 	if pc.config.NodeID != "node-1" {
@@ -215,8 +215,8 @@ func TestPeerSDK_Start_Ineligible_HighMinBattery(t *testing.T) {
 
 func TestPeerSDK_Start_Ineligible_LowMaxCPU(t *testing.T) {
 	cfg := &PeerConfig{
-		NodeID:  "test-node",
-		MaxCPU:  0.001,
+		NodeID: "test-node",
+		MaxCPU: 0.001,
 	}
 	sdk := NewPeerSDK(cfg)
 	err := sdk.Start()
@@ -264,13 +264,13 @@ func TestPeerSDK_GetStatus_WithNode(t *testing.T) {
 	cfg := &PeerConfig{NodeID: "test-node", MinBattery: 0}
 	sdk := NewPeerSDK(cfg)
 	sdk.node = &models.Node{
-		ID:      "test-node",
+		ID:       "test-node",
 		NodeType: models.NodeTypeResidential,
-		Country: "US",
-		City:    "NYC",
-		ISP:     "Test ISP",
-		IP:      "192.168.1.100",
-		OS:      "linux",
+		Country:  "US",
+		City:     "NYC",
+		ISP:      "Test ISP",
+		IP:       "192.168.1.100",
+		OS:       "linux",
 	}
 	sdk.isConnected = true
 

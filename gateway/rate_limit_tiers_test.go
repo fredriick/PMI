@@ -187,12 +187,12 @@ func TestApplyConfig_UpdatesRateLimiterFromStruct(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:      nil,
-		config:          &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60, CircuitBreakerThreshold: 5},
-		redisConfig:     &config.RedisConfig{},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60, CircuitBreakerThreshold: 5},
+		redisConfig:      &config.RedisConfig{},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:     NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	newCfg := &config.Config{

@@ -357,7 +357,7 @@ func TestNodeHealthScore_GetTopNodes(t *testing.T) {
 	})
 
 	nhs.CalculateScore("node-1", 25, 5, 0.95, 90.0, 720.0)  // High score
-	nhs.CalculateScore("node-2", 500, 100, 0.50, 10.0, 1.0)  // Low score
+	nhs.CalculateScore("node-2", 500, 100, 0.50, 10.0, 1.0) // Low score
 
 	top := nhs.GetTopNodes(1)
 	if len(top) != 1 {

@@ -173,9 +173,9 @@ func TestHasMinScope_WithRedis(t *testing.T) {
 	allKey, _ := svc.CreateKey("all-key", 0, string(ScopeAll))
 
 	tests := []struct {
-		key       string
-		minScope  string
-		expected  bool
+		key      string
+		minScope string
+		expected bool
 	}{
 		{readKey.Key, "read", true},
 		{readKey.Key, "write", false},
@@ -256,12 +256,12 @@ func TestRequireMinScope_MiddlewareIntegration(t *testing.T) {
 
 func TestApplyConfig_NilRateLimiter(t *testing.T) {
 	gw := &Gateway{
-		rateLimiter:         nil,
-		matchmaker:            nil,
-		config:                &config.GatewayConfig{},
-		redisConfig:           &config.RedisConfig{},
-		matchmakerConfig:      &config.MatchmakerConfig{},
-		compliance:            NewComplianceService(&config.ComplianceConfig{}),
+		rateLimiter:      nil,
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{},
+		redisConfig:      &config.RedisConfig{},
+		matchmakerConfig: &config.MatchmakerConfig{},
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	newCfg := &config.Config{

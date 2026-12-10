@@ -15,8 +15,8 @@ func TestCalculatePayout_WithMockRedis(t *testing.T) {
 	// Premium rates: 0.50 sent, 0.30 recv
 	// Amount = 20*0.50 + 10*0.30 = 10 + 3 = 13 > 10 minimum
 	mockRedis.SetBandwidth("node-1", models.BandwidthData{
-		BytesSent:     21474836480,  // 20 GB
-		BytesReceived: 10737418240,  // 10 GB
+		BytesSent:     21474836480, // 20 GB
+		BytesReceived: 10737418240, // 10 GB
 	})
 
 	svc := NewPayoutService(nil, mockRedis)
@@ -54,8 +54,8 @@ func TestCalculatePayout_PremiumTier(t *testing.T) {
 	mockRedis := newMockRedisClient()
 	// 50 GB sent + 20 GB received = 70 GB total -> Premium tier (10-100 GB)
 	mockRedis.SetBandwidth("node-1", models.BandwidthData{
-		BytesSent:     53687091200,  // 50 GB
-		BytesReceived: 21474836480,  // 20 GB
+		BytesSent:     53687091200, // 50 GB
+		BytesReceived: 21474836480, // 20 GB
 	})
 
 	svc := NewPayoutService(nil, mockRedis)
@@ -89,8 +89,8 @@ func TestCalculatePayout_PremiumTier(t *testing.T) {
 func TestCalculatePayout_EnterpriseTier(t *testing.T) {
 	mockRedis := newMockRedisClient()
 	mockRedis.SetBandwidth("node-1", models.BandwidthData{
-		BytesSent:     161061273600,  // 150 GB
-		BytesReceived: 53687091200,   // 50 GB
+		BytesSent:     161061273600, // 150 GB
+		BytesReceived: 53687091200,  // 50 GB
 	})
 
 	svc := NewPayoutService(nil, mockRedis)
@@ -124,8 +124,8 @@ func TestCalculatePayout_EnterpriseTier(t *testing.T) {
 func TestCalculatePayout_BelowMinimum(t *testing.T) {
 	mockRedis := newMockRedisClient()
 	mockRedis.SetBandwidth("node-1", models.BandwidthData{
-		BytesSent:     107374182,  // 0.1 GB
-		BytesReceived: 53687091,   // 0.05 GB
+		BytesSent:     107374182, // 0.1 GB
+		BytesReceived: 53687091,  // 0.05 GB
 	})
 
 	svc := NewPayoutService(nil, mockRedis)
@@ -147,8 +147,8 @@ func TestCalculatePayout_BelowMinimum(t *testing.T) {
 func TestCalculatePayout_CustomTiers(t *testing.T) {
 	mockRedis := newMockRedisClient()
 	mockRedis.SetBandwidth("node-1", models.BandwidthData{
-		BytesSent:     53687091200,  // 50 GB
-		BytesReceived: 21474836480,  // 20 GB
+		BytesSent:     53687091200, // 50 GB
+		BytesReceived: 21474836480, // 20 GB
 	})
 
 	svc := NewPayoutService(nil, mockRedis)
@@ -214,9 +214,9 @@ func TestCalculatePayout_RecordsPayout(t *testing.T) {
 func TestCalculateAllPayouts_WithMockRedis(t *testing.T) {
 	mockRedis := newMockRedisClient()
 	// All above minimum payout (10 USD)
-	mockRedis.SetBandwidth("node-1", models.BandwidthData{BytesSent: 53687091200, BytesReceived: 21474836480})  // 70 GB -> Premium
-	mockRedis.SetBandwidth("node-2", models.BandwidthData{BytesSent: 53687091200, BytesReceived: 21474836480})  // 70 GB -> Premium
-	mockRedis.SetBandwidth("node-3", models.BandwidthData{BytesSent: 53687091200, BytesReceived: 21474836480})  // 70 GB -> Premium
+	mockRedis.SetBandwidth("node-1", models.BandwidthData{BytesSent: 53687091200, BytesReceived: 21474836480}) // 70 GB -> Premium
+	mockRedis.SetBandwidth("node-2", models.BandwidthData{BytesSent: 53687091200, BytesReceived: 21474836480}) // 70 GB -> Premium
+	mockRedis.SetBandwidth("node-3", models.BandwidthData{BytesSent: 53687091200, BytesReceived: 21474836480}) // 70 GB -> Premium
 
 	svc := NewPayoutService(nil, mockRedis)
 	payouts, err := svc.CalculateAllPayouts(time.Now())

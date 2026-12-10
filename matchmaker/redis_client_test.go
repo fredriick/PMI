@@ -24,13 +24,13 @@ func TestRedisClient_AddNode(t *testing.T) {
 	defer client.Close()
 
 	node := &models.Node{
-		ID:      "node-1",
-		Country: "US",
-		City:    "NYC",
-		ISP:     "Test ISP",
-		Battery: 80,
-		OS:      "Linux",
-		LastSeen: time.Now(),
+		ID:         "node-1",
+		Country:    "US",
+		City:       "NYC",
+		ISP:        "Test ISP",
+		Battery:    80,
+		OS:         "Linux",
+		LastSeen:   time.Now(),
 		Reputation: 95,
 	}
 
@@ -45,13 +45,13 @@ func TestRedisClient_GetTopNodes(t *testing.T) {
 	defer client.Close()
 
 	client.AddNode(&models.Node{
-		ID:       "node-1",
-		Country:  "US",
+		ID:         "node-1",
+		Country:    "US",
 		Reputation: 95,
 	})
 	client.AddNode(&models.Node{
-		ID:       "node-2",
-		Country:  "US",
+		ID:         "node-2",
+		Country:    "US",
 		Reputation: 85,
 	})
 
@@ -69,9 +69,9 @@ func TestRedisClient_GetNodesByCity(t *testing.T) {
 	defer client.Close()
 
 	client.AddNode(&models.Node{
-		ID:     "node-1",
+		ID:      "node-1",
 		Country: "US",
-		City:   "NYC",
+		City:    "NYC",
 	})
 
 	nodes, err := client.GetNodesByCity("US", "NYC", 10)
@@ -301,8 +301,8 @@ func TestRedisClient_GetNodeReputation(t *testing.T) {
 	defer client.Close()
 
 	client.AddNode(&models.Node{
-		ID:        "node-1",
-		Country:   "US",
+		ID:         "node-1",
+		Country:    "US",
 		Reputation: 88,
 	})
 
@@ -363,8 +363,8 @@ func TestRedisClient_Client(t *testing.T) {
 
 func TestBandwidthData_Struct(t *testing.T) {
 	bd := models.BandwidthData{
-		BytesSent:      1000,
-		BytesReceived:  500,
+		BytesSent:       1000,
+		BytesReceived:   500,
 		DurationSeconds: 10,
 	}
 	if bd.BytesSent != 1000 {

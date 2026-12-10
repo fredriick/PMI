@@ -13,7 +13,7 @@ type BandwidthData = models.BandwidthData
 
 type PayoutService struct {
 	matchmaker *matchmaker.Matchmaker
-	redis      RedisClientInterface
+	redis      matchmaker.RedisClientInterface
 	rates      PayoutRates
 	tiers      []config.PricingTier
 }
@@ -36,7 +36,10 @@ type Payout struct {
 	CalculatedAt  time.Time `json:"calculated_at"`
 }
 
-func NewPayoutService(mm *matchmaker.Matchmaker, redis RedisClientInterface) *PayoutService {
+func NewPayoutService(mm *matchmaker.Matchmaker, redis matchmaker.RedisClientInterface) *PayoutService {
+	if redis == nil && mm != nil {
+		redis = mm.GetRedis()
+	}
 	return &PayoutService{
 		matchmaker: mm,
 		redis:      redis,

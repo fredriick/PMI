@@ -346,13 +346,13 @@ func TestScalingPolicyManager_AddPolicy(t *testing.T) {
 	spm := NewScalingPolicyManager()
 
 	policy := &ScalingPolicy{
-		Name:      "custom-policy",
-		Enabled:   true,
-		Metric:    "critical_nodes",
-		Threshold: 5,
+		Name:       "custom-policy",
+		Enabled:    true,
+		Metric:     "critical_nodes",
+		Threshold:  5,
 		Comparison: ">",
-		Action:    ActionScaleUp,
-		Cooldown:  time.Minute,
+		Action:     ActionScaleUp,
+		Cooldown:   time.Minute,
 	}
 	spm.AddPolicy(policy)
 

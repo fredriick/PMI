@@ -10,7 +10,7 @@ import (
 // This allows mocking for tests
 type RedisClientInterface interface {
 	GetBandwidth(nodeID string, period time.Time) (*models.BandwidthData, error)
-	RecordPayout(nodeID string, payout *Payout) error
+	RecordPayout(nodeID string, payout interface{}) error
 	GetAllNodes() ([]string, error)
 	GetPayoutHistory(nodeID string, count int64) ([]map[string]interface{}, error)
 	GetBandwidthHistory(nodeID string) (map[string]models.BandwidthData, error)

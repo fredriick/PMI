@@ -89,7 +89,7 @@ func main() {
 
 	gw.SetPrometheusPusher(promPusher)
 
-	payoutSvc := payout.NewPayoutService(mm, mm.GetRedis())
+	payoutSvc := payout.NewPayoutService(mm, nil)
 
 	fedSvc := federation.NewFederationService(cfg, mm)
 	if err := fedSvc.Start(); err != nil {

@@ -18,26 +18,26 @@ func TestApplyConfig_UpdatesRateLimiter(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:    NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:     nil,
-		config:         &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60},
-		redisConfig:    &config.RedisConfig{},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60},
+		redisConfig:      &config.RedisConfig{},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:     NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	newCfg := &config.Config{
 		Gateway: config.GatewayConfig{
-			RateLimitRequests:        200,
-			RateLimitWindowSeconds:   30,
-			CircuitBreakerThreshold:  10,
-			CooldownSeconds:          1800,
-			RequestIDPrefix:          "req",
-			RequestIDFormat:          "unix",
+			RateLimitRequests:       200,
+			RateLimitWindowSeconds:  30,
+			CircuitBreakerThreshold: 10,
+			CooldownSeconds:         1800,
+			RequestIDPrefix:         "req",
+			RequestIDFormat:         "unix",
 		},
-		Redis:         config.RedisConfig{},
-		Matchmaker:    config.MatchmakerConfig{CooldownTTLMinutes: 30},
-		Compliance:    config.ComplianceConfig{BlockedDomains: []string{"*.gov"}, KYCRequired: false},
+		Redis:      config.RedisConfig{},
+		Matchmaker: config.MatchmakerConfig{CooldownTTLMinutes: 30},
+		Compliance: config.ComplianceConfig{BlockedDomains: []string{"*.gov"}, KYCRequired: false},
 	}
 
 	gw.ApplyConfig(newCfg)
@@ -78,10 +78,10 @@ func TestApplyConfig_UpdatesCircuitBreakerThreshold(t *testing.T) {
 
 func TestApplyConfig_UpdatesCompliance(t *testing.T) {
 	gw := &Gateway{
-		rateLimiter: NewTieredRateLimiter(NewLocalRateLimiter(100, 60), NewRateLimitTiers(nil)),
-		matchmaker:  nil,
-		config:      &config.GatewayConfig{},
-		redisConfig: &config.RedisConfig{},
+		rateLimiter:      NewTieredRateLimiter(NewLocalRateLimiter(100, 60), NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{},
+		redisConfig:      &config.RedisConfig{},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
 		compliance: NewComplianceService(&config.ComplianceConfig{
 			BlockedDomains: []string{"*.gov"},
@@ -114,22 +114,22 @@ func TestApplyConfig_UpdatesRequestID(t *testing.T) {
 	ri := NewRequestIDGenerator("req", "unix", nil)
 
 	gw := &Gateway{
-		rateLimiter:   NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:    nil,
-		config:        &config.GatewayConfig{RequestIDPrefix: "req", RequestIDFormat: "unix"},
-		redisConfig:   &config.RedisConfig{},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RequestIDPrefix: "req", RequestIDFormat: "unix"},
+		redisConfig:      &config.RedisConfig{},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		requestID:     ri,
-		compliance:    NewComplianceService(&config.ComplianceConfig{}),
+		requestID:        ri,
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	newCfg := &config.Config{
 		Gateway: config.GatewayConfig{
-			RequestIDPrefix:          "custom",
-			RequestIDFormat:          "timestamp",
-			RateLimitRequests:        100,
-			RateLimitWindowSeconds:   60,
-			CircuitBreakerThreshold:  5,
+			RequestIDPrefix:         "custom",
+			RequestIDFormat:         "timestamp",
+			RateLimitRequests:       100,
+			RateLimitWindowSeconds:  60,
+			CircuitBreakerThreshold: 5,
 		},
 		Redis:      config.RedisConfig{},
 		Matchmaker: config.MatchmakerConfig{CooldownTTLMinutes: 15},
@@ -151,21 +151,21 @@ func TestApplyConfig_UpdatesRequestLogging(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:   NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:    nil,
-		config:        &config.GatewayConfig{RequestLoggingEnabled: false},
-		redisConfig:   &config.RedisConfig{},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RequestLoggingEnabled: false},
+		redisConfig:      &config.RedisConfig{},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		requestLogger: NewRequestLogger(nil, false),
-		compliance:    NewComplianceService(&config.ComplianceConfig{}),
+		requestLogger:    NewRequestLogger(nil, false),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	newCfg := &config.Config{
 		Gateway: config.GatewayConfig{
-			RequestLoggingEnabled:    true,
-			RateLimitRequests:        100,
-			RateLimitWindowSeconds:   60,
-			CircuitBreakerThreshold:  5,
+			RequestLoggingEnabled:   true,
+			RateLimitRequests:       100,
+			RateLimitWindowSeconds:  60,
+			CircuitBreakerThreshold: 5,
 		},
 		Redis:      config.RedisConfig{},
 		Matchmaker: config.MatchmakerConfig{CooldownTTLMinutes: 15},
@@ -183,12 +183,12 @@ func TestUpdateConfigHandler_PersistsAndApplies(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:   NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:    nil,
-		config:        &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60, CircuitBreakerThreshold: 5, CooldownSeconds: 3600},
-		redisConfig:   &config.RedisConfig{MaxRetries: 3},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60, CircuitBreakerThreshold: 5, CooldownSeconds: 3600},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:    NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -255,12 +255,12 @@ func TestUpdateConfigHandler_PersistsToFile(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:      nil,
-		config:          &config.GatewayConfig{RateLimitRequests: 100},
-		redisConfig:     &config.RedisConfig{MaxRetries: 3},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:      NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	cfgPath := config.ConfigPath()
@@ -312,23 +312,23 @@ func TestConfigReload_ApplyConfigFromStruct(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:      nil,
-		config:          &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60, CircuitBreakerThreshold: 3},
-		redisConfig:     &config.RedisConfig{MaxRetries: 3},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60, CircuitBreakerThreshold: 3},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:      NewComplianceService(&config.ComplianceConfig{BlockedDomains: []string{"*.gov"}}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{BlockedDomains: []string{"*.gov"}}),
 	}
 
 	newCfg := &config.Config{
 		Gateway: config.GatewayConfig{
-			RateLimitRequests:        300,
-			RateLimitWindowSeconds:   120,
-			CircuitBreakerThreshold:  10,
-			CooldownSeconds:          1800,
-			RequestIDPrefix:          "custom",
-			RequestIDFormat:          "timestamp",
-			RequestLoggingEnabled:    true,
+			RateLimitRequests:       300,
+			RateLimitWindowSeconds:  120,
+			CircuitBreakerThreshold: 10,
+			CooldownSeconds:         1800,
+			RequestIDPrefix:         "custom",
+			RequestIDFormat:         "timestamp",
+			RequestLoggingEnabled:   true,
 		},
 		Redis:      config.RedisConfig{MaxRetries: 3},
 		Matchmaker: config.MatchmakerConfig{CooldownTTLMinutes: 45},
@@ -375,21 +375,21 @@ func TestConfigReload_EndToEnd_ApiToComponents(t *testing.T) {
 	logger := NewRequestLogger(nil, false)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:      nil,
-		config:          &config.GatewayConfig{
-			RateLimitRequests:        100,
-			RateLimitWindowSeconds:   60,
-			CircuitBreakerThreshold:  5,
-			RequestIDPrefix:          "req",
-			RequestIDFormat:          "unix",
-			RequestLoggingEnabled:    false,
+		rateLimiter: NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:  nil,
+		config: &config.GatewayConfig{
+			RateLimitRequests:       100,
+			RateLimitWindowSeconds:  60,
+			CircuitBreakerThreshold: 5,
+			RequestIDPrefix:         "req",
+			RequestIDFormat:         "unix",
+			RequestLoggingEnabled:   false,
 		},
-		redisConfig:     &config.RedisConfig{MaxRetries: 3},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		requestID:       ri,
-		requestLogger:   logger,
-		compliance:     NewComplianceService(&config.ComplianceConfig{}),
+		requestID:        ri,
+		requestLogger:    logger,
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -466,21 +466,21 @@ func TestApplyConfig_UpdatesRateLimiterWindow(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:      nil,
-		config:          &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60},
-		redisConfig:     &config.RedisConfig{},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100, RateLimitWindowSeconds: 60},
+		redisConfig:      &config.RedisConfig{},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:     NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	newCfg := &config.Config{
 		Gateway: config.GatewayConfig{
-			RateLimitRequests:        200,
-			RateLimitWindowSeconds:   120,
-			CircuitBreakerThreshold:  10,
+			RateLimitRequests:       200,
+			RateLimitWindowSeconds:  120,
+			CircuitBreakerThreshold: 10,
 		},
-		Matchmaker:  config.MatchmakerConfig{CooldownTTLMinutes: 45},
+		Matchmaker: config.MatchmakerConfig{CooldownTTLMinutes: 45},
 		Compliance: config.ComplianceConfig{},
 	}
 
@@ -503,11 +503,11 @@ func TestUpdateConfigHandler_InvalidJSON(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		config:          &config.GatewayConfig{RateLimitRequests: 100},
-		redisConfig:     &config.RedisConfig{MaxRetries: 3},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		config:           &config.GatewayConfig{RateLimitRequests: 100},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:      NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -527,11 +527,11 @@ func TestUpdateConfigHandler_EmptyBody(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:     NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		config:          &config.GatewayConfig{RateLimitRequests: 100},
-		redisConfig:     &config.RedisConfig{MaxRetries: 3},
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		config:           &config.GatewayConfig{RateLimitRequests: 100},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
 		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:      NewComplianceService(&config.ComplianceConfig{}),
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -599,12 +599,12 @@ func TestApplyConfig_NilCompliance(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:       NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:        nil,
-		config:            &config.GatewayConfig{},
-		redisConfig:       &config.RedisConfig{},
-		matchmakerConfig:  &config.MatchmakerConfig{},
-		compliance:        nil,
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{},
+		redisConfig:      &config.RedisConfig{},
+		matchmakerConfig: &config.MatchmakerConfig{},
+		compliance:       nil,
 	}
 
 	emptyCfg := &config.Config{
@@ -623,11 +623,11 @@ func TestUpdateConfigHandler_PersistsRedisMaxRetries(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:       NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		config:            &config.GatewayConfig{RateLimitRequests: 100},
-		redisConfig:       &config.RedisConfig{MaxRetries: 3},
-		matchmakerConfig:  &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:        NewComplianceService(&config.ComplianceConfig{}),
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		config:           &config.GatewayConfig{RateLimitRequests: 100},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
+		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -668,11 +668,11 @@ func TestUpdateConfigHandler_PersistsComplianceBlockedDomains(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:       NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		config:            &config.GatewayConfig{RateLimitRequests: 100},
-		redisConfig:       &config.RedisConfig{MaxRetries: 3},
-		matchmakerConfig:  &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:        NewComplianceService(&config.ComplianceConfig{}),
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		config:           &config.GatewayConfig{RateLimitRequests: 100},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
+		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -716,7 +716,7 @@ func TestUpdateConfigHandler_PersistsComplianceBlockedDomains(t *testing.T) {
 		t.Error("expected 'compliance.kyc_required' in applied list")
 	}
 	if !hasBlocked {
-			t.Error("expected 'compliance.blocked_domains' in applied list")
+		t.Error("expected 'compliance.blocked_domains' in applied list")
 	}
 }
 
@@ -724,12 +724,12 @@ func TestUpdateConfigHandler_PersistsMatchmakerCooldown(t *testing.T) {
 	rl := NewLocalRateLimiter(100, 60)
 
 	gw := &Gateway{
-		rateLimiter:       NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
-		matchmaker:        nil,
-		config:            &config.GatewayConfig{RateLimitRequests: 100},
-		redisConfig:       &config.RedisConfig{MaxRetries: 3},
-		matchmakerConfig:  &config.MatchmakerConfig{CooldownTTLMinutes: 15},
-		compliance:        NewComplianceService(&config.ComplianceConfig{}),
+		rateLimiter:      NewTieredRateLimiter(rl, NewRateLimitTiers(nil)),
+		matchmaker:       nil,
+		config:           &config.GatewayConfig{RateLimitRequests: 100},
+		redisConfig:      &config.RedisConfig{MaxRetries: 3},
+		matchmakerConfig: &config.MatchmakerConfig{CooldownTTLMinutes: 15},
+		compliance:       NewComplianceService(&config.ComplianceConfig{}),
 	}
 
 	gin.SetMode(gin.TestMode)

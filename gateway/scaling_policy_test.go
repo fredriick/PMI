@@ -110,13 +110,13 @@ func TestScalingPolicy_Disabled(t *testing.T) {
 
 func TestScalingEvaluation_Default(t *testing.T) {
 	eval := ScalingEvaluation{
-		PolicyID:      "pol-1",
-		PolicyName:    "Test Policy",
-		Triggered:     true,
-		Action:        ActionScaleUp,
-		CurrentValue:  5.0,
-		Threshold:     3.0,
-		Timestamp:     time.Now(),
+		PolicyID:     "pol-1",
+		PolicyName:   "Test Policy",
+		Triggered:    true,
+		Action:       ActionScaleUp,
+		CurrentValue: 5.0,
+		Threshold:    3.0,
+		Timestamp:    time.Now(),
 	}
 
 	if eval.PolicyID != "pol-1" {

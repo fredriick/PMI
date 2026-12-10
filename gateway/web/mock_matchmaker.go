@@ -8,41 +8,41 @@ import (
 
 // MockMatchmaker implements the matchmaker interface for testing
 type MockMatchmaker struct {
-	nodes                []string
-	nodeStatuses         map[string]*models.Node
-	nodeLoads            map[string]int64
-	cooldownEntries      map[string][]string
-	healthPeers          []map[string]interface{}
-	healthScores         map[string]*matchmaker.PeerHealth
-	healthHistories      map[string][]float64
+	nodes                    []string
+	nodeStatuses             map[string]*models.Node
+	nodeLoads                map[string]int64
+	cooldownEntries          map[string][]string
+	healthPeers              []map[string]interface{}
+	healthScores             map[string]*matchmaker.PeerHealth
+	healthHistories          map[string][]float64
 	resetCircuitBreakerCalls []string
-	deregisterNodeCalls  []string
-	deregisterNodeError  error
-	mockRedis            *MockRedisClient
+	deregisterNodeCalls      []string
+	deregisterNodeError      error
+	mockRedis                *MockRedisClient
 }
 
 func NewMockMatchmaker() *MockMatchmaker {
 	mockRedis := NewMockRedisClient()
 	return &MockMatchmaker{
-		nodes:                []string{"node-1", "node-2", "node-3"},
-		nodeStatuses:         make(map[string]*models.Node),
-		nodeLoads:            make(map[string]int64),
-		cooldownEntries:      make(map[string][]string),
-		healthScores:         make(map[string]*matchmaker.PeerHealth),
-		healthHistories:      make(map[string][]float64),
-		mockRedis:            mockRedis,
+		nodes:           []string{"node-1", "node-2", "node-3"},
+		nodeStatuses:    make(map[string]*models.Node),
+		nodeLoads:       make(map[string]int64),
+		cooldownEntries: make(map[string][]string),
+		healthScores:    make(map[string]*matchmaker.PeerHealth),
+		healthHistories: make(map[string][]float64),
+		mockRedis:       mockRedis,
 	}
 }
 
 func NewMockMatchmakerNoRedis() *MockMatchmaker {
 	return &MockMatchmaker{
-		nodes:                []string{"node-1", "node-2", "node-3"},
-		nodeStatuses:         make(map[string]*models.Node),
-		nodeLoads:            make(map[string]int64),
-		cooldownEntries:      make(map[string][]string),
-		healthScores:         make(map[string]*matchmaker.PeerHealth),
-		healthHistories:      make(map[string][]float64),
-		mockRedis:            nil,
+		nodes:           []string{"node-1", "node-2", "node-3"},
+		nodeStatuses:    make(map[string]*models.Node),
+		nodeLoads:       make(map[string]int64),
+		cooldownEntries: make(map[string][]string),
+		healthScores:    make(map[string]*matchmaker.PeerHealth),
+		healthHistories: make(map[string][]float64),
+		mockRedis:       nil,
 	}
 }
 

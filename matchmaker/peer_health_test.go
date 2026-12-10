@@ -82,8 +82,8 @@ func TestCalculateBandwidthScore(t *testing.T) {
 	phs := NewPeerHealthScore(nil)
 
 	tests := []struct {
-		mbps  float64
-		want  float64
+		mbps float64
+		want float64
 	}{
 		{0, 0},
 		{0.5, 0},

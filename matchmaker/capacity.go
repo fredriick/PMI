@@ -6,7 +6,7 @@ import (
 )
 
 type CapacityPlanner struct {
-	redis *RedisClient
+	redis RedisClientInterface
 }
 
 type NodeCapacity struct {
@@ -52,7 +52,7 @@ type BandwidthSnapshot struct {
 	TotalGB       float64 `json:"total_gb"`
 }
 
-func NewCapacityPlanner(redis *RedisClient) *CapacityPlanner {
+func NewCapacityPlanner(redis RedisClientInterface) *CapacityPlanner {
 	return &CapacityPlanner{redis: redis}
 }
 

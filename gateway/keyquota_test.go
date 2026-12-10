@@ -43,7 +43,7 @@ func TestKeyExpirationManager_RenewKey(t *testing.T) {
 		t.Error("expected non-zero expiry after renew")
 	}
 	expected := time.Now().AddDate(0, 0, 365)
-	if expiry.Before(expected.Add(-1*time.Minute)) {
+	if expiry.Before(expected.Add(-1 * time.Minute)) {
 		t.Errorf("expected expiry around %v, got %v", expected, expiry)
 	}
 }

@@ -11,10 +11,10 @@ import (
 func TestFederationService_New(t *testing.T) {
 	cfg := &config.Config{
 		Federation: config.FederationConfig{
-			Enabled:            false,
-			Regions:            []string{"us-east", "eu-west"},
-			HeartbeatInterval:  30,
-			SyncInterval:       60,
+			Enabled:           false,
+			Regions:           []string{"us-east", "eu-west"},
+			HeartbeatInterval: 30,
+			SyncInterval:      60,
 		},
 	}
 	fs := NewFederationService(cfg, nil)
