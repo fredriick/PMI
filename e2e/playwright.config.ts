@@ -18,7 +18,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'go run ../main.go',
+    command: 'cmd /c "cd /d F:\\PMI\\ProxyMeshProject && go run ."',
     url: 'http://localhost:8000/health',
     reuseExistingServer: !process.env.CI,
     timeout: 120000,

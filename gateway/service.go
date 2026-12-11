@@ -667,22 +667,22 @@ func (g *Gateway) Shutdown(ctx context.Context) error {
 
 func (g *Gateway) getConfigHandler(c *gin.Context) {
 	safeConfig := gin.H{
-		"host":                     g.config.Host,
-		"port":                     g.config.Port,
-		"mtls_enabled":             g.config.MTLSEnabled,
-		"circuit_breaker_threshold": g.config.CircuitBreakerThreshold,
-		"rate_limit_requests":      g.config.RateLimitRequests,
-		"rate_limit_window_seconds": g.config.RateLimitWindowSeconds,
-		"rate_limit_distributed":   g.config.RateLimitDistributed,
-		"tracing_enabled":          g.config.TracingEnabled,
-		"cooldown_seconds":         g.config.CooldownSeconds,
-		"request_timeout_seconds":  g.config.RequestTimeoutSeconds,
-		"idle_timeout_seconds":     g.config.IdleTimeoutSeconds,
+		"host":                        g.config.Host,
+		"port":                        g.config.Port,
+		"mtls_enabled":                g.config.MTLSEnabled,
+		"circuit_breaker_threshold":   g.config.CircuitBreakerThreshold,
+		"rate_limit_requests":         g.config.RateLimitRequests,
+		"rate_limit_window_seconds":   g.config.RateLimitWindowSeconds,
+		"rate_limit_distributed":      g.config.RateLimitDistributed,
+		"tracing_enabled":             g.config.TracingEnabled,
+		"cooldown_seconds":            g.config.CooldownSeconds,
+		"request_timeout_seconds":     g.config.RequestTimeoutSeconds,
+		"idle_timeout_seconds":        g.config.IdleTimeoutSeconds,
 		"read_header_timeout_seconds": g.config.ReadHeaderTimeoutSeconds,
-		"request_id_prefix":        g.config.RequestIDPrefix,
-		"request_id_format":        g.config.RequestIDFormat,
-		"compression":              g.config.Compression,
-		"request_logging_enabled":  g.config.RequestLoggingEnabled,
+		"request_id_prefix":           g.config.RequestIDPrefix,
+		"request_id_format":           g.config.RequestIDFormat,
+		"compression":                 g.config.Compression,
+		"request_logging_enabled":     g.config.RequestLoggingEnabled,
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"status": "success",
@@ -762,24 +762,56 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 
 func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
 	setters := map[string]func(interface{}) error{
-		"host":                        func(v interface{}) error { return g.setString(&g.config.Host, v, "gateway.host") },
-		"port":                        func(v interface{}) error { return g.setInt(&g.config.Port, v, "gateway.port", 1, 65535, needsRestart) },
-		"circuit_breaker_threshold":   func(v interface{}) error { return g.setInt(&g.config.CircuitBreakerThreshold, v, "gateway.circuit_breaker_threshold", 1, 10000, applied) },
-		"rate_limit_requests":         func(v interface{}) error { return g.setInt(&g.config.RateLimitRequests, v, "gateway.rate_limit_requests", 1, 1000000, applied) },
-		"rate_limit_window_seconds":   func(v interface{}) error { return g.setInt(&g.config.RateLimitWindowSeconds, v, "gateway.rate_limit_window_seconds", 1, 86400, applied) },
-		"rate_limit_distributed":      func(v interface{}) error { return g.setBool(&g.config.RateLimitDistributed, v, "gateway.rate_limit_distributed", needsRestart) },
-		"cooldown_seconds":            func(v interface{}) error { return g.setInt(&g.config.CooldownSeconds, v, "gateway.cooldown_seconds", 0, 86400, applied) },
-		"request_timeout_seconds":     func(v interface{}) error { return g.setInt(&g.config.RequestTimeoutSeconds, v, "gateway.request_timeout_seconds", 1, 3600, needsRestart) },
-		"idle_timeout_seconds":        func(v interface{}) error { return g.setInt(&g.config.IdleTimeoutSeconds, v, "gateway.idle_timeout_seconds", 1, 3600, needsRestart) },
-		"read_header_timeout_seconds": func(v interface{}) error { return g.setInt(&g.config.ReadHeaderTimeoutSeconds, v, "gateway.read_header_timeout_seconds", 1, 3600, needsRestart) },
-		"request_id_prefix":           func(v interface{}) error { return g.setString(&g.config.RequestIDPrefix, v, "gateway.request_id_prefix") },
-		"request_id_format":           func(v interface{}) error { return g.setString(&g.config.RequestIDFormat, v, "gateway.request_id_format") },
-		"tracing_enabled":             func(v interface{}) error { return g.setBool(&g.config.TracingEnabled, v, "gateway.tracing_enabled", needsRestart) },
-		"request_logging_enabled":     func(v interface{}) error { return g.setBool(&g.config.RequestLoggingEnabled, v, "gateway.request_logging_enabled", applied) },
-		"mtls_enabled":                func(v interface{}) error { return g.setBool(&g.config.MTLSEnabled, v, "gateway.mtls_enabled", needsRestart) },
-		"ca_cert_path":                func(v interface{}) error { return g.setString(&g.config.CACertPath, v, "gateway.ca_cert_path", needsRestart) },
-		"server_cert_path":            func(v interface{}) error { return g.setString(&g.config.ServerCertPath, v, "gateway.server_cert_path", needsRestart) },
-		"server_key_path":             func(v interface{}) error { return g.setString(&g.config.ServerKeyPath, v, "gateway.server_key_path", needsRestart) },
+		"host": func(v interface{}) error { return g.setString(&g.config.Host, v, "gateway.host") },
+		"port": func(v interface{}) error { return g.setInt(&g.config.Port, v, "gateway.port", 1, 65535, needsRestart) },
+		"circuit_breaker_threshold": func(v interface{}) error {
+			return g.setInt(&g.config.CircuitBreakerThreshold, v, "gateway.circuit_breaker_threshold", 1, 10000, applied)
+		},
+		"rate_limit_requests": func(v interface{}) error {
+			return g.setInt(&g.config.RateLimitRequests, v, "gateway.rate_limit_requests", 1, 1000000, applied)
+		},
+		"rate_limit_window_seconds": func(v interface{}) error {
+			return g.setInt(&g.config.RateLimitWindowSeconds, v, "gateway.rate_limit_window_seconds", 1, 86400, applied)
+		},
+		"rate_limit_distributed": func(v interface{}) error {
+			return g.setBool(&g.config.RateLimitDistributed, v, "gateway.rate_limit_distributed", needsRestart)
+		},
+		"cooldown_seconds": func(v interface{}) error {
+			return g.setInt(&g.config.CooldownSeconds, v, "gateway.cooldown_seconds", 0, 86400, applied)
+		},
+		"request_timeout_seconds": func(v interface{}) error {
+			return g.setInt(&g.config.RequestTimeoutSeconds, v, "gateway.request_timeout_seconds", 1, 3600, needsRestart)
+		},
+		"idle_timeout_seconds": func(v interface{}) error {
+			return g.setInt(&g.config.IdleTimeoutSeconds, v, "gateway.idle_timeout_seconds", 1, 3600, needsRestart)
+		},
+		"read_header_timeout_seconds": func(v interface{}) error {
+			return g.setInt(&g.config.ReadHeaderTimeoutSeconds, v, "gateway.read_header_timeout_seconds", 1, 3600, needsRestart)
+		},
+		"request_id_prefix": func(v interface{}) error {
+			return g.setString(&g.config.RequestIDPrefix, v, "gateway.request_id_prefix")
+		},
+		"request_id_format": func(v interface{}) error {
+			return g.setString(&g.config.RequestIDFormat, v, "gateway.request_id_format")
+		},
+		"tracing_enabled": func(v interface{}) error {
+			return g.setBool(&g.config.TracingEnabled, v, "gateway.tracing_enabled", needsRestart)
+		},
+		"request_logging_enabled": func(v interface{}) error {
+			return g.setBool(&g.config.RequestLoggingEnabled, v, "gateway.request_logging_enabled", applied)
+		},
+		"mtls_enabled": func(v interface{}) error {
+			return g.setBool(&g.config.MTLSEnabled, v, "gateway.mtls_enabled", needsRestart)
+		},
+		"ca_cert_path": func(v interface{}) error {
+			return g.setString(&g.config.CACertPath, v, "gateway.ca_cert_path", needsRestart)
+		},
+		"server_cert_path": func(v interface{}) error {
+			return g.setString(&g.config.ServerCertPath, v, "gateway.server_cert_path", needsRestart)
+		},
+		"server_key_path": func(v interface{}) error {
+			return g.setString(&g.config.ServerKeyPath, v, "gateway.server_key_path", needsRestart)
+		},
 	}
 
 	if comp, ok := updates["compression"].(map[string]interface{}); ok {
@@ -808,13 +840,23 @@ func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, ne
 
 func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
 	setters := map[string]func(interface{}) error{
-		"host":            func(v interface{}) error { return g.setString(&g.redisConfig.Host, v, "redis.host", needsRestart) },
-		"port":            func(v interface{}) error { return g.setInt(&g.redisConfig.Port, v, "redis.port", 1, 65535, needsRestart) },
-		"password":        func(v interface{}) error { return g.setString(&g.redisConfig.Password, v, "redis.password", needsRestart) },
-		"db":              func(v interface{}) error { return g.setInt(&g.redisConfig.DB, v, "redis.db", 0, 15, needsRestart) },
-		"pool_size":       func(v interface{}) error { return g.setInt(&g.redisConfig.PoolSize, v, "redis.pool_size", 1, 1000, needsRestart) },
-		"max_retries":     func(v interface{}) error { return g.setInt(&g.redisConfig.MaxRetries, v, "redis.max_retries", 0, 10, applied) },
-		"cluster_enabled": func(v interface{}) error { return g.setBool(&g.redisConfig.ClusterEnabled, v, "redis.cluster_enabled", needsRestart) },
+		"host": func(v interface{}) error { return g.setString(&g.redisConfig.Host, v, "redis.host", needsRestart) },
+		"port": func(v interface{}) error {
+			return g.setInt(&g.redisConfig.Port, v, "redis.port", 1, 65535, needsRestart)
+		},
+		"password": func(v interface{}) error {
+			return g.setString(&g.redisConfig.Password, v, "redis.password", needsRestart)
+		},
+		"db": func(v interface{}) error { return g.setInt(&g.redisConfig.DB, v, "redis.db", 0, 15, needsRestart) },
+		"pool_size": func(v interface{}) error {
+			return g.setInt(&g.redisConfig.PoolSize, v, "redis.pool_size", 1, 1000, needsRestart)
+		},
+		"max_retries": func(v interface{}) error {
+			return g.setInt(&g.redisConfig.MaxRetries, v, "redis.max_retries", 0, 10, applied)
+		},
+		"cluster_enabled": func(v interface{}) error {
+			return g.setBool(&g.redisConfig.ClusterEnabled, v, "redis.cluster_enabled", needsRestart)
+		},
 	}
 
 	if v, ok := updates["cluster_addrs"].([]interface{}); ok {
@@ -842,10 +884,18 @@ func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, need
 
 func (g *Gateway) applyMatchmakerConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
 	setters := map[string]func(interface{}) error{
-		"host":                   func(v interface{}) error { return g.setString(&g.matchmakerConfig.Host, v, "matchmaker.host", needsRestart) },
-		"port":                   func(v interface{}) error { return g.setInt(&g.matchmakerConfig.Port, v, "matchmaker.port", 1, 65535, needsRestart) },
-		"pool_size":              func(v interface{}) error { return g.setInt(&g.matchmakerConfig.PoolSize, v, "matchmaker.pool_size", 1, 1000, needsRestart) },
-		"cooldown_ttl_minutes":   func(v interface{}) error { return g.setInt(&g.matchmakerConfig.CooldownTTLMinutes, v, "matchmaker.cooldown_ttl_minutes", 1, 10080, applied) },
+		"host": func(v interface{}) error {
+			return g.setString(&g.matchmakerConfig.Host, v, "matchmaker.host", needsRestart)
+		},
+		"port": func(v interface{}) error {
+			return g.setInt(&g.matchmakerConfig.Port, v, "matchmaker.port", 1, 65535, needsRestart)
+		},
+		"pool_size": func(v interface{}) error {
+			return g.setInt(&g.matchmakerConfig.PoolSize, v, "matchmaker.pool_size", 1, 1000, needsRestart)
+		},
+		"cooldown_ttl_minutes": func(v interface{}) error {
+			return g.setInt(&g.matchmakerConfig.CooldownTTLMinutes, v, "matchmaker.cooldown_ttl_minutes", 1, 10080, applied)
+		},
 	}
 
 	for key, setter := range setters {

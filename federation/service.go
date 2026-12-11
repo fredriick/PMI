@@ -116,6 +116,10 @@ func (f *FederationService) checkPeerHealth() {
 }
 
 func (f *FederationService) syncNodes() {
+	if f.mm == nil {
+		log.Printf("Federation: matchmaker not initialized, skipping node sync")
+		return
+	}
 	nodes, err := f.mm.GetAllNodes()
 	if err != nil {
 		log.Printf("Federation: failed to get nodes: %v", err)

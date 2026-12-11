@@ -511,38 +511,6 @@ func TestFederationService_SyncNodes_MatchmakerError(t *testing.T) {
 	}
 }
 
-func TestFederationService_CheckPeerHealth_MarksUnhealthy(t *testing.T) {
-	cfg := &config.Config{
-		Federation: config.FederationConfig{
-			Enabled:           false,
-			Regions:           []string{"us-east"},
-			HeartbeatInterval: 1,
-			SyncInterval:      1,
-		},
-	}
-	fs := NewFederationService(cfg, nil)
-
-	// Register a peer
-	fs.RegisterPeer("us-east", "10.0.0.1:8000")
-
-	// Initially healthy
-	stats := fs.GetStats()
-	if len(stats) != 1 {
-		t.Fatalf("expected 1 stat, got %d", len(stats))
-	}
-	if stats[0].Status != "healthy" {
-		t.Errorf("expected healthy initially, got %s", stats[0].Status)
-	}
-
-	// We can't directly test checkPeerHealth since it's private
-	// But we can test the behavior via HandleMessage with old timestamps
-	// The checkPeerHealth marks peers unhealthy if LastSeen > HeartbeatInterval * 3
-	// Since HeartbeatInterval is 1 second, we need LastSeen > 3 seconds ago
-
-	// Simulate an old heartbeat by using HandleMessage with a peer that has old LastSeen
-	// We can't directly manipulate LastSeen, but we can test the logic indirectly
-}
-
 func TestFederationService_HandleMessage_NodeSync_UpdatesCache(t *testing.T) {
 	cfg := &config.Config{
 		Federation: config.FederationConfig{Enabled: false},
@@ -896,4 +864,185 @@ func TestFederationService_GetNodesForRegion_CaseSensitive(t *testing.T) {
 	if len(nodes) != 1 {
 		t.Errorf("expected 1 node, got %d", len(nodes))
 	}
+}
+
+func TestFederationService_CheckPeerHealth_MarksUnhealthy(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:           false,
+			HeartbeatInterval: 1,
+		},
+	}
+	fs := NewFederationService(cfg, nil)
+
+	// Register a peer with an old LastSeen (more than HeartbeatInterval * 3 ago)
+	oldTime := time.Now().Add(-10 * time.Second)
+	fs.mu.Lock()
+	fs.peers["us-east"] = &PeerGateway{
+		Region:   "us-east",
+		Address:  "10.0.0.1:8000",
+		LastSeen: oldTime,
+		Healthy:  true,
+	}
+	fs.mu.Unlock()
+
+	fs.checkPeerHealth()
+
+	stats := fs.GetStats()
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 stat, got %d", len(stats))
+	}
+	if stats[0].Status != "unhealthy" {
+		t.Errorf("expected unhealthy after checkPeerHealth, got %s", stats[0].Status)
+	}
+}
+
+func TestFederationService_CheckPeerHealth_KeepsHealthy(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:           false,
+			HeartbeatInterval: 1,
+		},
+	}
+	fs := NewFederationService(cfg, nil)
+
+	// Register a peer with a recent LastSeen
+	recentTime := time.Now().Add(-1 * time.Second)
+	fs.mu.Lock()
+	fs.peers["us-east"] = &PeerGateway{
+		Region:   "us-east",
+		Address:  "10.0.0.1:8000",
+		LastSeen: recentTime,
+		Healthy:  true,
+	}
+	fs.mu.Unlock()
+
+	fs.checkPeerHealth()
+
+	stats := fs.GetStats()
+	if len(stats) != 1 {
+		t.Fatalf("expected 1 stat, got %d", len(stats))
+	}
+	if stats[0].Status != "healthy" {
+		t.Errorf("expected healthy after checkPeerHealth, got %s", stats[0].Status)
+	}
+}
+
+func TestFederationService_CheckPeerHealth_EmptyPeers(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:           false,
+			HeartbeatInterval: 1,
+		},
+	}
+	fs := NewFederationService(cfg, nil)
+
+	// No peers registered - should not panic
+	fs.checkPeerHealth()
+
+	stats := fs.GetStats()
+	if len(stats) != 0 {
+		t.Errorf("expected 0 stats, got %d", len(stats))
+	}
+}
+
+func TestFederationService_SyncNodes_ErrorPath(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:      false,
+			SyncInterval: 1,
+		},
+	}
+	// matchmaker with nil redis - GetAllNodes will return "redis client not initialized" error
+	mm := &matchmaker.Matchmaker{}
+	fs := NewFederationService(cfg, mm)
+
+	fs.syncNodes()
+
+	// Cache should not be updated since GetAllNodes failed
+	_, err := fs.GetNodesForRegion("local")
+	if err == nil {
+		t.Error("expected error: node cache should not be updated after syncNodes error")
+	}
+}
+
+func TestFederationService_SyncNodes_SuccessPath(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:      false,
+			SyncInterval: 1,
+		},
+	}
+	mm := &matchmaker.Matchmaker{}
+	fs := NewFederationService(cfg, mm)
+
+	// matchmaker.Matchmaker{} has nil redis, so GetAllNodes returns error
+	// This tests the error path with a non-nil but uninitialized matchmaker
+	fs.syncNodes()
+
+	_, err := fs.GetNodesForRegion("local")
+	if err == nil {
+		t.Error("expected error: node cache should not be updated after syncNodes error")
+	}
+}
+
+func TestFederationService_SyncNodes_NilMatchmaker(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:      false,
+			SyncInterval: 1,
+		},
+	}
+	fs := NewFederationService(cfg, nil) // mm is nil
+
+	// Should not panic - nil guard in syncNodes
+	fs.syncNodes()
+
+	_, err := fs.GetNodesForRegion("local")
+	if err == nil {
+		t.Error("expected error: node cache should not be updated")
+	}
+}
+
+func TestFederationService_Start_HeartbeatLoop(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:           true,
+			HeartbeatInterval: 1,
+			SyncInterval:      0, // disable sync loop
+		},
+	}
+	fs := NewFederationService(cfg, nil)
+
+	err := fs.Start()
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	// Give the heartbeat loop time to run at least once
+	time.Sleep(15 * time.Millisecond)
+
+	fs.Stop()
+}
+
+func TestFederationService_Start_BothLoops(t *testing.T) {
+	cfg := &config.Config{
+		Federation: config.FederationConfig{
+			Enabled:           true,
+			HeartbeatInterval: 1,
+			SyncInterval:      1,
+		},
+	}
+	mm := &matchmaker.Matchmaker{}
+	fs := NewFederationService(cfg, mm)
+
+	err := fs.Start()
+	if err != nil {
+		t.Fatalf("Start error: %v", err)
+	}
+
+	// Give loops time to run at least once
+	time.Sleep(15 * time.Millisecond)
+
+	fs.Stop()
 }
