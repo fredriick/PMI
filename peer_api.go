@@ -109,9 +109,13 @@ func setupPeerRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, ps *payout.Payout
 
 func peerStreamHandler(mm *matchmaker.Matchmaker, ps *payout.PayoutService, sessions *PeerSessionStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token := c.Query("token")
+		token := c.GetHeader("X-Peer-Token")
 		if token == "" {
-			token = c.GetHeader("X-Peer-Token")
+			token = c.Query("token")
+		}
+		if token == "" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "missing peer token"})
+			return
 		}
 		nodeID, ok := sessions.Validate(token)
 		if !ok {
@@ -193,9 +197,6 @@ func buildPeerTelemetry(mm *matchmaker.Matchmaker, ps *payout.PayoutService, nod
 func peerAuthMiddleware(sessions *PeerSessionStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := c.GetHeader("X-Peer-Token")
-		if token == "" {
-			token = c.Query("token")
-		}
 		if token == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error": "Missing peer token",

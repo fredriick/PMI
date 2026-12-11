@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +21,7 @@ import (
 func setupAdminRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, sa *subnet.SubnetAllocator, apiKeySvc *gateway.APIKeyService, auditLog *gateway.AuditLogger, requestID *gateway.RequestIDGenerator, payoutSvc *payout.PayoutService, nw *gateway.NodeWebhook, gw *gateway.Gateway) {
 	admin := r.Group("/api/admin")
 	admin.Use(adminAuthMiddleware(apiKeySvc))
+	admin.Use(gw.AdminRateLimitMiddleware())
 	if auditLog != nil {
 		admin.Use(auditLog.AuditMiddleware())
 	}
@@ -80,6 +84,7 @@ func setupAdminRoutes(r *gin.Engine, mm *matchmaker.Matchmaker, sa *subnet.Subne
 	if apiKeySvc != nil {
 		keys := r.Group("/api/keys")
 		keys.Use(adminAuthMiddleware(apiKeySvc))
+		keys.Use(gw.AdminRateLimitMiddleware())
 		{
 			keys.POST("", createAPIKeyHandler(apiKeySvc))
 			keys.GET("", listAPIKeysHandler(apiKeySvc))
@@ -922,6 +927,13 @@ func registerWebhookHandler(nw *gateway.NodeWebhook) gin.HandlerFunc {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "url is required"})
 			return
 		}
+
+		// SSRF protection: validate webhook URL
+		if err := validateWebhookURL(req.URL); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
 		nodeID := c.Query("node_id")
 		if nodeID == "" {
 			nodeID = c.GetHeader("X-Node-ID")
@@ -941,6 +953,80 @@ func registerWebhookHandler(nw *gateway.NodeWebhook) gin.HandlerFunc {
 			"events":  req.Events,
 		})
 	}
+}
+
+// validateWebhookURL performs SSRF protection by checking that the webhook URL
+// uses a safe scheme and does not point to private/internal IP addresses.
+func validateWebhookURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %v", err)
+	}
+
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("URL scheme must be http or https")
+	}
+
+	if u.Host == "" {
+		return fmt.Errorf("URL host is required")
+	}
+
+	host := u.Host
+	// Strip port if present
+	if idx := strings.LastIndex(host, ":"); idx != -1 {
+		host = host[:idx]
+	}
+
+	ip := net.ParseIP(host)
+	if ip != nil {
+		if isPrivateIP(ip) {
+			return fmt.Errorf("webhook URL cannot point to private IP address: %s", ip.String())
+		}
+		return nil
+	}
+
+	// For hostnames, resolve and check all IPs
+	ips, err := net.LookupHost(host)
+	if err != nil {
+		return fmt.Errorf("cannot resolve webhook host: %v", err)
+	}
+	for _, ipStr := range ips {
+		ip := net.ParseIP(ipStr)
+		if ip != nil && isPrivateIP(ip) {
+			return fmt.Errorf("webhook URL resolves to private IP address: %s", ipStr)
+		}
+	}
+
+	return nil
+}
+
+// isPrivateIP checks if an IP address is in a private/reserved range.
+func isPrivateIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+	if ip.IsPrivate() {
+		return true
+	}
+	// Check for additional reserved ranges
+	for _, cidr := range []string{
+		"100.64.0.0/10",     // Carrier-grade NAT
+		"192.0.0.0/24",      // IETF protocol assignments
+		"192.0.2.0/24",      // TEST-NET-1
+		"198.51.100.0/24",   // TEST-NET-2
+		"203.0.113.0/24",    // TEST-NET-3
+		"224.0.0.0/4",       // Multicast
+		"240.0.0.0/4",       // Reserved
+	} {
+		_, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			continue
+		}
+		if ipNet.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func listWebhooksHandler(nw *gateway.NodeWebhook) gin.HandlerFunc {

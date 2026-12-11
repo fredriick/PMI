@@ -14,15 +14,15 @@ func newTestService() *JWTService {
 
 func TestNewJWTService_GeneratesSecret(t *testing.T) {
 	svc := NewJWTService("", time.Hour)
-	if svc.secretKey == "" {
+	if svc.GetSecretKey() == "" {
 		t.Error("expected auto-generated secret key")
 	}
 }
 
 func TestNewJWTService_UsesProvidedSecret(t *testing.T) {
 	svc := NewJWTService("my-explicit-secret", time.Hour)
-	if svc.secretKey != "my-explicit-secret" {
-		t.Errorf("secretKey = %q, want %q", svc.secretKey, "my-explicit-secret")
+	if svc.GetSecretKey() != "my-explicit-secret" {
+		t.Errorf("secretKey = %q, want %q", svc.GetSecretKey(), "my-explicit-secret")
 	}
 }
 
@@ -366,5 +366,39 @@ func TestGenerateTokenID_Unique(t *testing.T) {
 	}
 	if len(id1) != 32 {
 		t.Errorf("expected 32 hex chars, got %d", len(id1))
+	}
+}
+
+func TestRotateSecret(t *testing.T) {
+	svc := newTestService()
+
+	tokenStr, err := svc.GenerateToken("user-1", []string{"admin"}, nil, "")
+	if err != nil {
+		t.Fatalf("GenerateToken() error: %v", err)
+	}
+
+	// Rotate to a new secret
+	svc.RotateSecret("new-rotated-secret")
+
+	// Old token should still validate with the old secret key
+	claims, err := svc.ValidateToken(tokenStr)
+	if err != nil {
+		t.Fatalf("ValidateToken(old token after rotate) error: %v", err)
+	}
+	if claims.UserID != "user-1" {
+		t.Errorf("UserID = %q, want %q", claims.UserID, "user-1")
+	}
+
+	// New tokens should be signed with the new secret
+	newToken, err := svc.GenerateToken("user-2", nil, nil, "")
+	if err != nil {
+		t.Fatalf("GenerateToken() error after rotate: %v", err)
+	}
+	claims, err = svc.ValidateToken(newToken)
+	if err != nil {
+		t.Fatalf("ValidateToken(new token) error: %v", err)
+	}
+	if claims.UserID != "user-2" {
+		t.Errorf("UserID = %q, want %q", claims.UserID, "user-2")
 	}
 }

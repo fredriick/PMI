@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -27,9 +28,10 @@ type Claims struct {
 }
 
 type JWTService struct {
-	secretKey  string
+	secretKeys []string // Current key is at index 0, previous keys follow
 	expiration time.Duration
 	issuer     string
+	mu         sync.RWMutex
 }
 
 func NewJWTService(secret string, expiration time.Duration) *JWTService {
@@ -40,10 +42,32 @@ func NewJWTService(secret string, expiration time.Duration) *JWTService {
 	}
 
 	return &JWTService{
-		secretKey:  secret,
+		secretKeys: []string{secret},
 		expiration: expiration,
 		issuer:     "proxymesh",
 	}
+}
+
+// RotateSecret adds a new secret key and shifts the current one to previous position.
+// Tokens signed with the previous key remain valid for validation during transition.
+func (s *JWTService) RotateSecret(newSecret string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	keys := make([]string, len(s.secretKeys)+1)
+	keys[0] = newSecret
+	copy(keys[1:], s.secretKeys)
+	s.secretKeys = keys
+}
+
+// GetCurrentSecret returns the current (primary) secret key for token generation.
+func (s *JWTService) GetCurrentSecret() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.secretKeys) == 0 {
+		return ""
+	}
+	return s.secretKeys[0]
 }
 
 func (s *JWTService) GenerateToken(userID string, roles []string, apiKeys []string, nodeID string) (string, error) {
@@ -63,30 +87,42 @@ func (s *JWTService) GenerateToken(userID string, roles []string, apiKeys []stri
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(s.secretKey))
+	return token.SignedString([]byte(s.GetCurrentSecret()))
 }
 
 func (s *JWTService) ValidateToken(tokenString string) (*Claims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return []byte(s.secretKey), nil
-	})
+	s.mu.RLock()
+	keys := make([]string, len(s.secretKeys))
+	copy(keys, s.secretKeys)
+	s.mu.RUnlock()
 
-	if err != nil {
+	var lastErr error
+	for _, key := range keys {
+		token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
+			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+			}
+			return []byte(key), nil
+		})
+
+		if err == nil {
+			claims, ok := token.Claims.(*Claims)
+			if ok && token.Valid {
+				return claims, nil
+			}
+			continue
+		}
+
 		if strings.Contains(err.Error(), "token is expired") {
 			return nil, ErrExpiredToken
 		}
-		return nil, ErrInvalidToken
+		lastErr = err
 	}
 
-	claims, ok := token.Claims.(*Claims)
-	if !ok || !token.Valid {
+	if lastErr != nil {
 		return nil, ErrInvalidToken
 	}
-
-	return claims, nil
+	return nil, ErrInvalidToken
 }
 
 func (s *JWTService) RefreshToken(tokenString string) (string, error) {
@@ -111,7 +147,7 @@ func (s *JWTService) GeneratePeerToken(nodeID string) (string, error) {
 }
 
 func (s *JWTService) GetSecretKey() string {
-	return s.secretKey
+	return s.GetCurrentSecret()
 }
 
 func (s *JWTService) GetExpiration() time.Duration {

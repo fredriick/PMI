@@ -46,6 +46,7 @@ type Gateway struct {
 	requestLogger           *HTTPRequestLogger
 	scalingPolicyManager    *ScalingPolicyManager
 	redis                   *redis.Client
+	adminRateLimiter        *LocalRateLimiter
 	mu                      sync.RWMutex
 }
 
@@ -75,6 +76,10 @@ func (g *Gateway) NodeWebhook() *NodeWebhook {
 
 func (g *Gateway) RequestLogger() *HTTPRequestLogger {
 	return g.requestLogger
+}
+
+func (g *Gateway) AdminRateLimitMiddleware() gin.HandlerFunc {
+	return g.adminRateLimiter.Middleware()
 }
 
 func (g *Gateway) ReloadCompliance(cfg *config.ComplianceConfig) {
@@ -156,6 +161,7 @@ func NewGateway(cfg *config.Config, mm *matchmaker.Matchmaker, comp *ComplianceS
 		nodeConnections:         make(map[string]int64),
 		rateLimitTiers:          rateLimitTiers,
 		requestLogger:           requestLogger,
+		adminRateLimiter:        NewLocalRateLimiter(30, 60),
 		scalingPolicyManager:    scalingPolicyManager,
 		redis:                   redisClient,
 	}
@@ -217,6 +223,11 @@ func (g *Gateway) healthHandler(c *gin.Context) {
 }
 
 func (g *Gateway) serveDashboard(c *gin.Context) {
+	// Security headers
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("X-Frame-Options", "DENY")
+	c.Header("X-XSS-Protection", "1; mode=block")
+	c.Header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; font-src 'self'; object-src 'none'; base-uri 'self';")
 	g.webUI.DashboardHandler(c)
 }
 
@@ -655,9 +666,27 @@ func (g *Gateway) Shutdown(ctx context.Context) error {
 }
 
 func (g *Gateway) getConfigHandler(c *gin.Context) {
+	safeConfig := gin.H{
+		"host":                     g.config.Host,
+		"port":                     g.config.Port,
+		"mtls_enabled":             g.config.MTLSEnabled,
+		"circuit_breaker_threshold": g.config.CircuitBreakerThreshold,
+		"rate_limit_requests":      g.config.RateLimitRequests,
+		"rate_limit_window_seconds": g.config.RateLimitWindowSeconds,
+		"rate_limit_distributed":   g.config.RateLimitDistributed,
+		"tracing_enabled":          g.config.TracingEnabled,
+		"cooldown_seconds":         g.config.CooldownSeconds,
+		"request_timeout_seconds":  g.config.RequestTimeoutSeconds,
+		"idle_timeout_seconds":     g.config.IdleTimeoutSeconds,
+		"read_header_timeout_seconds": g.config.ReadHeaderTimeoutSeconds,
+		"request_id_prefix":        g.config.RequestIDPrefix,
+		"request_id_format":        g.config.RequestIDFormat,
+		"compression":              g.config.Compression,
+		"request_logging_enabled":  g.config.RequestLoggingEnabled,
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"status": "success",
-		"config": g.config,
+		"config": safeConfig,
 	})
 }
 
@@ -728,7 +757,6 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 		"message":      msg,
 		"applied":      applied,
 		"needsRestart": needsRestart,
-		"updates":      updates,
 	})
 }
 
