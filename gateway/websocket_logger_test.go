@@ -17,8 +17,8 @@ func TestNewHub(t *testing.T) {
 	if h.broadcast == nil {
 		t.Error("expected broadcast channel to be initialized")
 	}
-	if cap(h.broadcast) != 256 {
-		t.Errorf("expected broadcast capacity 256, got %d", cap(h.broadcast))
+	if cap(h.broadcast) != 1024 {
+		t.Errorf("expected broadcast capacity 1024, got %d", cap(h.broadcast))
 	}
 	if h.register == nil {
 		t.Error("expected register channel to be initialized")

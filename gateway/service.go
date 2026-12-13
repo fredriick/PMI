@@ -701,26 +701,53 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 	var needsRestart []string
 
 	g.mu.Lock()
-	defer g.mu.Unlock()
 
 	// Apply gateway config updates
 	if gw, ok := updates["gateway"].(map[string]interface{}); ok {
-		g.applyGatewayConfig(gw, &applied, &needsRestart)
+		if err := g.applyGatewayConfig(gw, &applied, &needsRestart); err != nil {
+			g.mu.Unlock()
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"message": fmt.Sprintf("config update failed: %v", err),
+			})
+			return
+		}
 	}
 
 	// Apply redis config updates
 	if r, ok := updates["redis"].(map[string]interface{}); ok {
-		g.applyRedisConfig(r, &applied, &needsRestart)
+		if err := g.applyRedisConfig(r, &applied, &needsRestart); err != nil {
+			g.mu.Unlock()
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"message": fmt.Sprintf("config update failed: %v", err),
+			})
+			return
+		}
 	}
 
 	// Apply matchmaker config updates
 	if mm, ok := updates["matchmaker"].(map[string]interface{}); ok {
-		g.applyMatchmakerConfig(mm, &applied, &needsRestart)
+		if err := g.applyMatchmakerConfig(mm, &applied, &needsRestart); err != nil {
+			g.mu.Unlock()
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"message": fmt.Sprintf("config update failed: %v", err),
+			})
+			return
+		}
 	}
 
 	// Apply compliance config updates
 	if cf, ok := updates["compliance"].(map[string]interface{}); ok {
-		g.applyComplianceConfig(cf, &applied, &needsRestart)
+		if err := g.applyComplianceConfig(cf, &applied, &needsRestart); err != nil {
+			g.mu.Unlock()
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"message": fmt.Sprintf("config update failed: %v", err),
+			})
+			return
+		}
 	}
 
 	if len(applied) > 0 || len(needsRestart) > 0 {
@@ -729,8 +756,10 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 		}
 	}
 
+	// Build applied config snapshot while holding the lock
+	var appliedCfg *config.Config
 	if len(applied) > 0 {
-		appliedCfg := &config.Config{
+		appliedCfg = &config.Config{
 			Gateway:    *g.config,
 			Redis:      *g.redisConfig,
 			Matchmaker: *g.matchmakerConfig,
@@ -741,6 +770,20 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 				KYCRequired:    g.compliance.KYCRequired,
 			}
 		}
+	}
+
+	g.mu.Unlock()
+
+	// Validate and apply outside the lock to avoid deadlock with ApplyConfig's internal locking
+	if appliedCfg != nil {
+		if err := appliedCfg.Validate(); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"message": fmt.Sprintf("config validation failed: %v", err),
+			})
+			return
+		}
+
 		g.ApplyConfig(appliedCfg)
 	}
 
@@ -760,7 +803,7 @@ func (g *Gateway) updateConfigHandler(c *gin.Context) {
 	})
 }
 
-func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, needsRestart *[]string) error {
 	setters := map[string]func(interface{}) error{
 		"host": func(v interface{}) error { return g.setString(&g.config.Host, v, "gateway.host") },
 		"port": func(v interface{}) error { return g.setInt(&g.config.Port, v, "gateway.port", 1, 65535, needsRestart) },
@@ -814,6 +857,8 @@ func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, ne
 		},
 	}
 
+	var errs []string
+
 	if comp, ok := updates["compression"].(map[string]interface{}); ok {
 		if v, ok := comp["enabled"].(bool); ok {
 			g.config.Compression.Enabled = v
@@ -825,20 +870,27 @@ func (g *Gateway) applyGatewayConfig(updates map[string]interface{}, applied, ne
 				g.config.Compression.Level = int(v)
 				config.Set("gateway.compression.level", int(v))
 				*applied = append(*applied, "compression.level")
+			} else {
+				errs = append(errs, fmt.Sprintf("gateway.compression.level must be between 1 and 9"))
 			}
 		}
 	}
 
 	for key, setter := range setters {
 		if v, ok := updates[key]; ok {
-			if err := setter(v); err == nil {
-				// Setter handles appending to applied/needsRestart
+			if err := setter(v); err != nil {
+				errs = append(errs, err.Error())
 			}
 		}
 	}
+
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
 }
 
-func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, needsRestart *[]string) error {
 	setters := map[string]func(interface{}) error{
 		"host": func(v interface{}) error { return g.setString(&g.redisConfig.Host, v, "redis.host", needsRestart) },
 		"port": func(v interface{}) error {
@@ -859,6 +911,8 @@ func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, need
 		},
 	}
 
+	var errs []string
+
 	if v, ok := updates["cluster_addrs"].([]interface{}); ok {
 		addrs := make([]string, 0, len(v))
 		for _, addr := range v {
@@ -875,14 +929,19 @@ func (g *Gateway) applyRedisConfig(updates map[string]interface{}, applied, need
 
 	for key, setter := range setters {
 		if v, ok := updates[key]; ok {
-			if err := setter(v); err == nil {
-				// Setter handles appending to applied/needsRestart
+			if err := setter(v); err != nil {
+				errs = append(errs, err.Error())
 			}
 		}
 	}
+
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
 }
 
-func (g *Gateway) applyMatchmakerConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+func (g *Gateway) applyMatchmakerConfig(updates map[string]interface{}, applied, needsRestart *[]string) error {
 	setters := map[string]func(interface{}) error{
 		"host": func(v interface{}) error {
 			return g.setString(&g.matchmakerConfig.Host, v, "matchmaker.host", needsRestart)
@@ -898,16 +957,23 @@ func (g *Gateway) applyMatchmakerConfig(updates map[string]interface{}, applied,
 		},
 	}
 
+	var errs []string
+
 	for key, setter := range setters {
 		if v, ok := updates[key]; ok {
-			if err := setter(v); err == nil {
-				// Setter handles appending to applied/needsRestart
+			if err := setter(v); err != nil {
+				errs = append(errs, err.Error())
 			}
 		}
 	}
+
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
 }
 
-func (g *Gateway) applyComplianceConfig(updates map[string]interface{}, applied, needsRestart *[]string) {
+func (g *Gateway) applyComplianceConfig(updates map[string]interface{}, applied, needsRestart *[]string) error {
 	if v, ok := updates["kyc_required"].(bool); ok {
 		if g.compliance != nil {
 			g.compliance.KYCRequired = v
@@ -928,6 +994,7 @@ func (g *Gateway) applyComplianceConfig(updates map[string]interface{}, applied,
 		config.Set("compliance.blocked_domains", domainList)
 		*applied = append(*applied, "compliance.blocked_domains")
 	}
+	return nil
 }
 
 func (g *Gateway) setString(ptr *string, v interface{}, configKey string, lists ...*[]string) error {
